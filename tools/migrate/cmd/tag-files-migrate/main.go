@@ -27,17 +27,17 @@ type endpoint struct {
 	Endpoint, Region, AccessKeyFile, SecretKeyFile string
 	Buckets                                        []string
 }
+
+// settings is config.json. Unknown fields are refused.
 type settings struct {
-	FFprobe                                          string
-	Source                                           endpoint
-	Database, Archive, SnapshotID, RollbackReference string
-	RollbackVerified                                 bool
-	ArchiveReserveBytes                              int64
-	Target                                           endpoint
-	TargetMetadata, Journal                          string
-	Budget                                           migrate.Budget
-	Exceptions                                       []migrate.Exception
-	PartSize, SinglePutLimit                         int64
+	FFprobe                                                       string
+	Source                                                        endpoint
+	Database, Catalog, NotMigrated, SnapshotID, RollbackReference string
+	Target                                                        endpoint
+	TargetMetadata, Journal                                       string
+	Budget                                                        migrate.Budget
+	Exceptions                                                    []migrate.Exception
+	PartSize, SinglePutLimit                                      int64
 }
 
 func readSecret(path string) (string, error) {
@@ -117,11 +117,19 @@ func canonicalRoot(path string) (string, error) {
 		p = parent
 	}
 }
+func within(parent, child string) (bool, error) {
+	r, e := filepath.Rel(parent, child)
+	if e != nil {
+		return false, e
+	}
+	return r == "." || (!strings.HasPrefix(r, ".."+string(os.PathSeparator)) && r != ".."), nil
+}
+
 func rootsDisjoint(s settings) error {
-	paths := []string{filepath.Dir(s.Database), s.Archive, s.TargetMetadata, filepath.Dir(s.Journal)}
+	paths := []string{filepath.Dir(s.Database), s.Catalog, s.TargetMetadata, filepath.Dir(s.Journal)}
 	for i, p := range paths {
-		if p == "" {
-			return fmt.Errorf("explicit source/archive/target/journal paths required")
+		if p == "" || p == "." || s.Database == "" || s.Journal == "" {
+			return fmt.Errorf("explicit source/catalog/target/journal paths required")
 		}
 		abs, e := canonicalRoot(p)
 		if e != nil {
@@ -131,36 +139,46 @@ func rootsDisjoint(s settings) error {
 	}
 	for i, a := range paths {
 		for j, b := range paths {
-			if i >= j {
+			if i == j {
 				continue
 			}
-			r, e := filepath.Rel(a, b)
+			inside, e := within(a, b)
 			if e != nil {
 				return e
 			}
-			if r == "." || (!strings.HasPrefix(r, ".."+string(os.PathSeparator)) && r != "..") {
-				return fmt.Errorf("source, archive, target and journal directories must be disjoint")
+			if inside {
+				return fmt.Errorf("source, catalog, target and journal directories must be disjoint")
 			}
-			r, e = filepath.Rel(b, a)
-			if e != nil {
-				return e
-			}
-			if r == "." || (!strings.HasPrefix(r, ".."+string(os.PathSeparator)) && r != "..") {
-				return fmt.Errorf("source, archive, target and journal directories must be disjoint")
-			}
+		}
+	}
+	if s.NotMigrated == "" {
+		return fmt.Errorf("explicit not-migrated list path required")
+	}
+	list, e := canonicalRoot(s.NotMigrated)
+	if e != nil {
+		return e
+	}
+	for _, root := range paths[:3] {
+		inside, e := within(root, filepath.Clean(list))
+		if e != nil {
+			return e
+		}
+		if inside {
+			return fmt.Errorf("the not-migrated list must be outside the source, catalog and target directories")
 		}
 	}
 	return nil
 }
+
 func run(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("tag-files-migrate", flag.ContinueOnError)
 	config := fs.String("config", "", "private configuration JSON")
 	if len(args) < 1 {
-		return fmt.Errorf("usage: tag-files-migrate {auto|scan|copy|verify|probe} -config settings.json")
+		return fmt.Errorf("usage: tag-files-migrate {catalog|auto} -config settings.json")
 	}
 	command := args[0]
-	if command != "auto" && command != "scan" && command != "copy" && command != "verify" && command != "probe" {
-		return fmt.Errorf("unknown command %q", command)
+	if command != "catalog" && command != "auto" {
+		return fmt.Errorf("unknown command %q; usage: tag-files-migrate {catalog|auto} -config settings.json", command)
 	}
 	if e := fs.Parse(args[1:]); e != nil {
 		return e
@@ -175,76 +193,37 @@ func run(ctx context.Context, args []string) error {
 	if e = rootsDisjoint(s); e != nil {
 		return e
 	}
-	if command == "auto" {
-		report, err := runAutomatic(ctx, *config, s)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(report)
+	if s.SnapshotID == "" || s.RollbackReference == "" {
+		return fmt.Errorf("migration requires an explicit snapshot ID and rollback reference")
 	}
-	if command == "probe" {
-		ffprobe := s.FFprobe
-		if ffprobe == "" {
-			ffprobe = "ffprobe"
-		}
-		report, e := migrate.Probe(ctx, s.Archive, ffprobe)
-		if outputErr := json.NewEncoder(os.Stdout).Encode(report); outputErr != nil {
-			return outputErr
-		}
-		return e
-	}
-	sourceConfig, e := endpointConfig(s.Source)
-	if e != nil {
-		return e
-	}
-	source, e := migrate.NewS3Source(sourceConfig, s.Source.Buckets)
-	if e != nil {
-		return e
-	}
-	if command == "scan" {
-		reserve := s.ArchiveReserveBytes
-		if reserve == 0 {
-			reserve = 10000000000
-		}
-		m, e := migrate.Scan(ctx, migrate.ScanConfig{Database: s.Database, Archive: s.Archive, SnapshotID: s.SnapshotID, RollbackReference: s.RollbackReference, RollbackVerified: s.RollbackVerified, ArchiveReserveBytes: reserve}, source)
-		if e != nil {
-			return e
-		}
-		blocking := 0
-		for _, i := range m.Issues {
-			if i.Blocking {
-				blocking++
+	if command == "catalog" {
+		summary, err := runCatalog(ctx, *config, s, nil)
+		if summary != nil {
+			if outputErr := json.NewEncoder(os.Stdout).Encode(summary); outputErr != nil {
+				return errors.Join(err, outputErr)
 			}
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"runId": m.RunID, "sourceFingerprint": m.Fingerprint, "objectsArchived": len(m.Objects), "issues": len(m.Issues), "blockingIssues": blocking})
+		return err
 	}
-	if strings.TrimRight(strings.ToLower(s.Source.Endpoint), "/") == strings.TrimRight(strings.ToLower(s.Target.Endpoint), "/") {
-		return fmt.Errorf("source and destination S3 must be separate origins")
+	report, err := runAutomatic(ctx, *config, s)
+	if err != nil {
+		return err
 	}
-	if s.Budget.WritePeakBytes <= 0 || s.Budget.MetadataBytes <= 0 {
-		return fmt.Errorf("measured pilot writePeakBytes and metadataBytes must be positive")
-	}
-	m, e := migrate.LoadArchive(ctx, s.Archive)
-	if e != nil {
-		return e
-	}
-	if e = migrate.CheckFrozen(ctx, m, source); e != nil {
-		return e
-	}
-	result, e := targetStage(ctx, command, s, source, m)
-	if e != nil {
-		return e
-	}
-	return json.NewEncoder(os.Stdout).Encode(result)
+	return json.NewEncoder(os.Stdout).Encode(report)
 }
 
-func targetStage(ctx context.Context, command string, s settings, source migrate.Source, m *migrate.Manifest) (any, error) {
+// target is the bound destination library opened for one auto run.
+type target struct {
+	db     *store.Store
+	client *objectstore.Client
+	pair   librarybinding.Pair
+}
+
+func (t *target) Close() error { return t.db.Close() }
+
+func openTarget(ctx context.Context, s settings, targetConfig objectstore.Config) (*target, error) {
 	if strings.TrimRight(strings.ToLower(s.Source.Endpoint), "/") == strings.TrimRight(strings.ToLower(s.Target.Endpoint), "/") {
 		return nil, fmt.Errorf("source and destination S3 must be separate origins")
-	}
-	targetConfig, e := endpointConfig(s.Target)
-	if e != nil {
-		return nil, e
 	}
 	control, e := storageprotocol.NewClient(targetConfig.Endpoint, targetConfig.AccessKey, targetConfig.SecretKey, nil)
 	if e != nil {
@@ -254,7 +233,7 @@ func targetStage(ctx context.Context, command string, s settings, source migrate
 	if e != nil {
 		return nil, e
 	}
-	if command == "copy" && identity.LibraryID == "" {
+	if identity.LibraryID == "" {
 		c, e := objectstore.New(targetConfig)
 		if e != nil {
 			return nil, e
@@ -271,38 +250,37 @@ func targetStage(ctx context.Context, command string, s settings, source migrate
 			return nil, fmt.Errorf("unbound target storage must be empty")
 		}
 	}
-	if command == "verify" {
-		if _, e = os.Stat(filepath.Join(s.TargetMetadata, "library.sqlite")); e != nil {
-			return nil, e
-		}
-	}
 	db, e := store.Open(ctx, s.TargetMetadata)
 	if e != nil {
 		return nil, e
 	}
-	defer db.Close()
+	fail := func(e error) (*target, error) { db.Close(); return nil, e }
 	pair, e := librarybinding.Ensure(ctx, db, control)
 	if e != nil {
-		return nil, e
+		return fail(e)
 	}
 	client, e := objectstore.New(targetConfig)
 	if e != nil {
-		return nil, e
+		return fail(e)
 	}
 	client, e = client.AtLibrary(pair.StorageID, pair.LibraryID, pair.VolumeID)
 	if e != nil {
-		return nil, e
+		return fail(e)
 	}
 	epoch, e := client.StorageEpoch(ctx)
 	if e != nil {
-		return nil, e
+		return fail(e)
 	}
 	client, e = client.AtEpoch(epoch)
 	if e != nil {
-		return nil, e
+		return fail(e)
 	}
-	c := migrate.ApplyConfig{Archive: s.Archive, Journal: s.Journal, TargetID: pair.StorageID + "/" + pair.VolumeID, Exceptions: s.Exceptions, Budget: s.Budget, PartSize: s.PartSize, SinglePutLimit: s.SinglePutLimit, Capacity: func(ctx context.Context) (int64, int64, error) {
-		capacity, e := client.Capacity(ctx)
+	return &target{db: db, client: client, pair: pair}, nil
+}
+
+func (t *target) applyConfig(s settings) migrate.ApplyConfig {
+	return migrate.ApplyConfig{Journal: s.Journal, TargetID: t.pair.StorageID + "/" + t.pair.VolumeID, Exceptions: s.Exceptions, Budget: s.Budget, PartSize: s.PartSize, SinglePutLimit: s.SinglePutLimit, Capacity: func(ctx context.Context) (int64, int64, error) {
+		capacity, e := t.client.Capacity(ctx)
 		if e != nil {
 			return 0, 0, e
 		}
@@ -311,17 +289,6 @@ func targetStage(ctx context.Context, command string, s settings, source migrate
 		}
 		return capacity.AvailableBytes, *capacity.AvailableInodes, nil
 	}}
-	if command == "copy" {
-		if e = migrate.Apply(ctx, c, m, source, db, client); e != nil {
-			return nil, e
-		}
-		return map[string]any{"runId": m.RunID, "copied": true, "next": "verify"}, nil
-	}
-	report, e := migrate.Verify(ctx, c, m, source, db, client)
-	if e != nil {
-		return nil, e
-	}
-	return report, nil
 }
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -115,7 +115,7 @@ func (d *losePut) Complete(ctx context.Context, key, id string, parts []objectst
 	return v, nil
 }
 
-func TestRealS3ArchiveCopyLostResponseResumeAndFullVerify(t *testing.T) {
+func TestRealS3CatalogHashCopyLostResponseResumeAndVerify(t *testing.T) {
 	if os.Getenv("TAG_FILES_MIGRATE_INTEGRATION") != "1" {
 		t.Skip("set TAG_FILES_MIGRATE_INTEGRATION=1 for disposable S3 rehearsal")
 	}
@@ -183,14 +183,10 @@ func TestRealS3ArchiveCopyLostResponseResumeAndFullVerify(t *testing.T) {
 		t.Fatal("source gateway accepted a write")
 	}
 	p := legacyFixture(t)
-	dir := filepath.Join(t.TempDir(), "archive")
 	started := time.Now()
-	m, e := Scan(ctx, ScanConfig{Database: p, Archive: dir, SnapshotID: "isolated-seaweed-source", RollbackReference: "isolated source volume retained until fixture cleanup", RollbackVerified: true, ArchiveReserveBytes: 1}, source)
-	if e != nil {
-		t.Fatal(e)
-	}
+	f := catalogFixture(t, p, source, "isolated-seaweed-source")
 	versions, markers := 0, 0
-	for _, o := range m.Objects {
+	for _, o := range f.catalogManifest.Objects {
 		if o.Bucket == "history" {
 			if o.DeleteMarker {
 				markers++
@@ -200,7 +196,19 @@ func TestRealS3ArchiveCopyLostResponseResumeAndFullVerify(t *testing.T) {
 		}
 	}
 	if versions != 2 || markers != 1 {
-		t.Fatalf("version archive incomplete: versions=%d markers=%d", versions, markers)
+		t.Fatalf("version catalog incomplete: versions=%d markers=%d", versions, markers)
+	}
+	for _, u := range objectUses(f.catalogManifest) {
+		if u.Object.Bucket == "history" && u.Migrated() {
+			t.Fatalf("unreferenced history object planned: %s", u.Object.Name())
+		}
+	}
+	m, probe, e := Freeze(ctx, FreezeConfig{Dir: f.dir, PartSize: 5 << 20, FFprobe: fakeFFprobe(t)}, f.catalogManifest, source)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = ValidateProbe(m, probe, nil); e != nil {
+		t.Fatal(e)
 	}
 	target := migrationTarget(t)
 	db, e := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
@@ -235,7 +243,7 @@ func TestRealS3ArchiveCopyLostResponseResumeAndFullVerify(t *testing.T) {
 	for _, plan := range plans {
 		planned += plan.Size
 	}
-	c := ApplyConfig{Archive: dir, Journal: filepath.Join(t.TempDir(), "journal.sqlite"), TargetID: pair.StorageID + "/" + pair.VolumeID, PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{WritePeakBytes: 1 << 20, MetadataBytes: 1 << 20, ReserveBytes: 1}, Capacity: func(ctx context.Context) (int64, int64, error) {
+	c := ApplyConfig{Journal: f.journal, TargetID: pair.StorageID + "/" + pair.VolumeID, PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{WritePeakBytes: 1 << 20, MetadataBytes: 1 << 20, ReserveBytes: 1}, Capacity: func(ctx context.Context) (int64, int64, error) {
 		v, e := target.Capacity(ctx)
 		if e != nil {
 			return 0, 0, e

@@ -1,21 +1,27 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 
+	_ "github.com/mattn/go-sqlite3"
 	migrate "github.com/mikd1/tag-files/app/tools/migrate"
 )
 
 func autoSettings(t *testing.T) (settings, string) {
 	t.Helper()
 	root := t.TempDir()
-	s := settings{Database: filepath.Join(root, "source", "legacy.sqlite"), Archive: filepath.Join(root, "archive", "run-001"), TargetMetadata: filepath.Join(root, "target"), Journal: filepath.Join(root, "journal", "migration.sqlite"), SnapshotID: "frozen", RollbackReference: "verified receipt", RollbackVerified: true}
+	s := settings{Database: filepath.Join(root, "source", "legacy.sqlite"), Catalog: filepath.Join(root, "work", "catalog"), NotMigrated: filepath.Join(root, "work", "not-migrated.jsonl"), TargetMetadata: filepath.Join(root, "target"), Journal: filepath.Join(root, "work", "journal", "migration.sqlite"), SnapshotID: "frozen", RollbackReference: "stopped old installation"}
 	for _, role := range []string{"source", "target"} {
 		p := filepath.Join(root, role+"-secret")
 		if err := os.WriteFile(p, []byte(role+"-credential\n"), 0600); err != nil {
@@ -28,19 +34,39 @@ func autoSettings(t *testing.T) (settings, string) {
 			s.Target = e
 		}
 	}
-	return s, filepath.Join(root, "config.json")
+	if err := os.MkdirAll(filepath.Join(root, "work"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return s, filepath.Join(root, "work", "config.json")
 }
 
-func TestAutomaticCLIRequiresVerifiedRollbackBeforeNetwork(t *testing.T) {
+func TestAutomaticCLIRequiresRollbackReferenceBeforeNetwork(t *testing.T) {
 	s, path := autoSettings(t)
-	s.RollbackVerified = false
+	s.RollbackReference = ""
 	b, _ := json.Marshal(s)
 	if err := os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := run(context.Background(), []string{"auto", "-config", path})
-	if err == nil || !strings.Contains(err.Error(), "verified rollback") {
-		t.Fatalf("automatic command did not enforce rollback: %v", err)
+	for _, command := range []string{"catalog", "auto"} {
+		err := run(context.Background(), []string{command, "-config", path})
+		if err == nil || !strings.Contains(err.Error(), "rollback reference") {
+			t.Fatalf("%s did not require a rollback reference: %v", command, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(s.Journal)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("state written before configuration was accepted")
+	}
+}
+
+func TestConfigRefusesRemovedArchiveFields(t *testing.T) {
+	_, path := autoSettings(t)
+	for _, field := range []string{"Archive", "RollbackVerified", "ArchiveReserveBytes"} {
+		if err := os.WriteFile(path, []byte(`{"`+field+`":"x"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readSettings(path); err == nil {
+			t.Fatalf("removed config field %s accepted", field)
+		}
 	}
 }
 
@@ -77,39 +103,37 @@ func TestAutomaticReceiptFreezesSettingsAndOnlyAllowsLossDecisionsBeforeCopy(t *
 	}
 }
 
-func TestAutomaticArchiveRetryRetainsPartialAttemptsAndRejectsDamagedComplete(t *testing.T) {
+// The catalog runs before the target exists, so its settings identity must
+// not need target credentials; auto binds them on first use.
+func TestCatalogNeedsNoTargetCredentialsAndAutoBindsThem(t *testing.T) {
 	s, _ := autoSettings(t)
+	secret := s.Target.AccessKeyFile
+	s.Target.AccessKeyFile = filepath.Join(filepath.Dir(secret), "not-created-yet")
+	s.Target.SecretKeyFile = s.Target.AccessKeyFile
 	state, err := openAutomatic(s)
+	if err != nil {
+		t.Fatal("catalog settings identity needed target credentials:", err)
+	}
+	if err = state.bindTarget(s); err == nil {
+		t.Fatal("missing target credentials were bound")
+	}
+	if err = os.WriteFile(s.Target.AccessKeyFile, []byte("target-credential\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = state.bindTarget(s); err != nil || state.TargetIdentity == "" {
+		t.Fatal("target credentials not bound", err)
+	}
+	state.close()
+	if err = os.WriteFile(s.Target.AccessKeyFile, []byte("replaced\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state, err = openAutomatic(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer state.close()
-	archive, err := state.archive(context.Background())
-	if err != nil || archive != s.Archive {
-		t.Fatalf("first archive: %s %v", archive, err)
-	}
-	if err = os.MkdirAll(archive, 0700); err != nil {
-		t.Fatal(err)
-	}
-	partial := filepath.Join(archive, "bytes.part")
-	if err = os.WriteFile(partial, []byte("partial media"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	second, err := state.archive(context.Background())
-	if err != nil || second == archive {
-		t.Fatalf("interrupted archive was reused: %s %v", second, err)
-	}
-	if b, err := os.ReadFile(partial); err != nil || string(b) != "partial media" {
-		t.Fatal("partial evidence lost", err)
-	}
-	if err = os.MkdirAll(second, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(second, "complete"), []byte("damaged completion"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = state.archive(context.Background()); err == nil {
-		t.Fatal("damaged complete archive silently replaced")
+	if err = state.bindTarget(s); err == nil {
+		t.Fatal("changed target credentials were accepted")
 	}
 }
 
@@ -133,7 +157,37 @@ func TestAutomaticReceiptRefusesChangedCredentialAndConcurrentDriver(t *testing.
 	}
 }
 
-func TestAutomaticArchiveCannotRestartAfterCopyWhenDirectoryDisappears(t *testing.T) {
+func TestAutomaticRecordFromOlderReleaseIsRefused(t *testing.T) {
+	s, _ := autoSettings(t)
+	if err := os.MkdirAll(filepath.Dir(s.Journal), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"version":1,"settingsIdentity":"x","baseArchive":"/work/archive/run-001","archive":"/work/archive/run-001","archiveAttempts":["/work/archive/run-001"],"buckets":[],"stage":"archived","copyStarted":false,"exceptions":null}`
+	if err := os.WriteFile(filepath.Join(filepath.Dir(s.Journal), "automatic.json"), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := openAutomatic(s); err == nil || !strings.Contains(err.Error(), "older migration release") {
+		if state != nil {
+			state.close()
+		}
+		t.Fatalf("older automatic record accepted: %v", err)
+	}
+}
+
+func TestUnclaimedStateIsRequiredForANewMigration(t *testing.T) {
+	s, _ := autoSettings(t)
+	if err := os.MkdirAll(s.Catalog, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := openAutomatic(s); err == nil {
+		state.close()
+		t.Fatal("existing catalog claimed by a new migration")
+	}
+}
+
+// After copying began the frozen manifest is authoritative: without it the
+// catalog is never rebuilt and the source is not contacted.
+func TestCatalogCannotRestartAfterCopyWithoutFrozenManifest(t *testing.T) {
 	s, _ := autoSettings(t)
 	state, err := openAutomatic(s)
 	if err != nil {
@@ -141,29 +195,35 @@ func TestAutomaticArchiveCannotRestartAfterCopyWhenDirectoryDisappears(t *testin
 	}
 	defer state.close()
 	state.CopyStarted = true
-	if _, err := state.archive(context.Background()); err == nil {
-		t.Fatal("missing archive restarted after copy began")
+	if _, _, err = ensureCatalog(context.Background(), s, state, nil); err == nil || !strings.Contains(err.Error(), "resume refused") {
+		t.Fatalf("catalog restarted after copying began: %v", err)
 	}
 }
 
-func TestAutomaticRetryAcceptsLastPersistedConfigAfterArchiveCheckpoint(t *testing.T) {
-	s, _ := autoSettings(t)
+func TestAutomaticRetryAcceptsLastPersistedConfig(t *testing.T) {
+	s, path := autoSettings(t)
 	state, err := openAutomatic(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.CurrentArchive = s.Archive + ".attempt-002"
-	state.Attempts = append(state.Attempts, state.CurrentArchive)
-	s.Archive = state.CurrentArchive
-	state.CurrentArchive = state.BaseArchive + ".attempt-003"
-	state.Attempts = append(state.Attempts, state.CurrentArchive)
-	if err := state.save(); err != nil {
+	state.Buckets = []string{"library", "temporary", "thumbnail"}
+	if err = state.save(); err != nil {
 		t.Fatal(err)
 	}
 	state.close()
-	resumed, err := openAutomatic(s)
+	// auto rewrites config.json with the discovered buckets and the budget.
+	s.Source.Buckets = []string{"thumbnail", "library", "temporary"}
+	s.Budget = migrate.Budget{WritePeakBytes: 1, MetadataBytes: 2, ReserveBytes: 3}
+	if err = writePrivateJSON(path, s); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := readSettings(path)
 	if err != nil {
-		t.Fatal("configuration write interruption made receipt unusable", err)
+		t.Fatal(err)
+	}
+	resumed, err := openAutomatic(persisted)
+	if err != nil {
+		t.Fatal("persisted configuration made the receipt unusable", err)
 	}
 	resumed.close()
 }
@@ -185,7 +245,20 @@ func TestAutomaticOutputsKeepHostDirectoryOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.close()
-	for _, p := range []string{path, filepath.Dir(s.Journal), filepath.Join(filepath.Dir(s.Journal), "automatic.json")} {
+	journalFile := filepath.Join(filepath.Dir(s.Journal), "hashes.jsonl")
+	if err = os.WriteFile(journalFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(s.Catalog, "work"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(s.NotMigrated, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = ownOutputs(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, filepath.Dir(s.Journal), filepath.Join(filepath.Dir(s.Journal), "automatic.json"), journalFile, s.Catalog, filepath.Join(s.Catalog, "work"), s.NotMigrated} {
 		info, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
@@ -194,5 +267,127 @@ func TestAutomaticOutputsKeepHostDirectoryOwner(t *testing.T) {
 		if owner.Uid != 12345 || owner.Gid != 23456 {
 			t.Errorf("automatic output %s owned by %d:%d", p, owner.Uid, owner.Gid)
 		}
+	}
+}
+
+// fakeSource lists objects without serving bytes; the catalog reads none.
+type fakeSource struct {
+	objects []migrate.SourceObject
+	opens   int
+}
+
+func (f *fakeSource) Inventory(context.Context) (migrate.Inventory, error) {
+	return migrate.Inventory{Objects: append([]migrate.SourceObject(nil), f.objects...)}, nil
+}
+func (f *fakeSource) Listing(ctx context.Context) (migrate.Inventory, error) { return f.Inventory(ctx) }
+func (f *fakeSource) Open(context.Context, migrate.SourceObject, int64) (io.ReadCloser, error) {
+	f.opens++
+	return nil, errors.New("catalog must not read object bytes")
+}
+
+func legacyDatabase(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`
+ CREATE TABLE __EFMigrationsHistory(MigrationId TEXT PRIMARY KEY, ProductVersion TEXT NOT NULL);
+ INSERT INTO __EFMigrationsHistory VALUES
+ ('20250622200914_Initial','9.0.5'),('20250716221835_AddCollections','9.0.5'),
+ ('20250815135444_AddViewCount','9.0.5'),('20250929211941_ChangeVideoDurationType','9.0.5'),
+ ('20250929214538_FixVideoDurationDataConversion','9.0.5'),('20260322165707_AddCollectionIdToProcessingFile','9.0.5');
+ CREATE TABLE LibraryItems(Id INTEGER PRIMARY KEY AUTOINCREMENT, FileName TEXT NOT NULL, UploadedOn TEXT NOT NULL, FileType TEXT NOT NULL, Description TEXT, CollectionId INTEGER, VideoDuration INTEGER, ThumbnailStatus TEXT NOT NULL, IsFavorite INTEGER NOT NULL, LastView TEXT, ViewCount INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE Tags(Id INTEGER PRIMARY KEY AUTOINCREMENT,Name TEXT NOT NULL);
+ CREATE TABLE Collections(Id INTEGER PRIMARY KEY AUTOINCREMENT,Name TEXT NOT NULL);
+ CREATE TABLE Categories(Id INTEGER PRIMARY KEY AUTOINCREMENT,Name TEXT NOT NULL,TagQuery TEXT,ItemsType TEXT);
+ CREATE TABLE LibraryItemTag(LibraryItemId INTEGER NOT NULL,TagsId INTEGER NOT NULL,PRIMARY KEY(LibraryItemId,TagsId));
+ CREATE TABLE ProcessingFiles(Id INTEGER PRIMARY KEY AUTOINCREMENT,OriginalFileName TEXT NOT NULL,LibraryFileName TEXT NOT NULL,FileType INTEGER NOT NULL,Status INTEGER NOT NULL,CollectionId INTEGER);
+ INSERT INTO LibraryItems VALUES(1,'huge.mov','2025-06-22 20:09:14','Video',NULL,NULL,NULL,'NotGenerated',0,NULL,0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With insufficient free space the catalog command stops with required and
+// available bytes, after writing its reports and before any target exists.
+func TestCatalogCommandStopsOnInsufficientSpaceBeforeTarget(t *testing.T) {
+	s, config := autoSettings(t)
+	legacyDatabase(t, s.Database)
+	s.Target.AccessKeyFile = filepath.Join(t.TempDir(), "absent")
+	s.Target.SecretKeyFile = s.Target.AccessKeyFile
+	s.Source.Buckets = []string{"library", "unused"}
+	source := &fakeSource{objects: []migrate.SourceObject{
+		{Bucket: "library", Key: "huge.mov", ETag: "huge", Size: 1 << 50, Latest: true},
+		{Bucket: "unused", Key: "orphan", ETag: "orphan", Size: 7, Latest: true},
+	}}
+	work := filepath.Dir(config)
+	root := os.Geteuid() == 0
+	if root {
+		if err := os.Chown(work, 12345, 23456); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary, err := runCatalog(context.Background(), config, s, source)
+	if root {
+		// The container runs as root; every output inherits the work owner.
+		walkErr := filepath.WalkDir(work, func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				return err
+			}
+			if owner := info.Sys().(*syscall.Stat_t); owner.Uid != 12345 || owner.Gid != 23456 {
+				t.Errorf("catalog output %s owned by %d:%d", path, owner.Uid, owner.Gid)
+			}
+			return nil
+		})
+		if walkErr != nil {
+			t.Fatal(walkErr)
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "insufficient free space") || !strings.Contains(err.Error(), "required") || !strings.Contains(err.Error(), "available") {
+		t.Fatalf("insufficient space did not stop the catalog: %v", err)
+	}
+	if summary == nil || summary.SufficientSpace || summary.RequiredBytes <= summary.AvailableBytes || summary.MigratedBytes != 1<<50 || summary.NotMigratedObjects != 1 {
+		t.Fatalf("catalog summary differs: %+v", summary)
+	}
+	if source.opens != 0 {
+		t.Fatal("catalog read object bytes")
+	}
+	if _, err = os.Stat(s.TargetMetadata); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("catalog created target metadata")
+	}
+	dir := filepath.Dir(s.Journal)
+	for _, name := range []string{"plan.json", "space.json", "source-issues.json", "automatic.json"} {
+		if _, err = os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("catalog report %s missing: %v", name, err)
+		}
+	}
+	b, err := os.ReadFile(s.NotMigrated)
+	if err != nil || !bytes.Contains(b, []byte(`"group":"orphan"`)) {
+		t.Fatalf("not-migrated list missing: %s %v", b, err)
+	}
+	var record automaticRecord
+	if err = privateJSON(filepath.Join(dir, "automatic.json"), &record); err != nil || record.Stage != stageCataloged || record.CopyStarted || record.RunID != summary.RunID {
+		t.Fatalf("catalog stage not recorded: %+v %v", record, err)
+	}
+	if _, err = os.Stat(s.Journal); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("catalog created the copy journal")
+	}
+	persisted, err := readSettings(config)
+	if err != nil || len(persisted.Source.Buckets) != 2 {
+		t.Fatalf("catalog did not persist its configuration: %+v %v", persisted, err)
+	}
+	// A rerun reuses the unchanged catalog.
+	again, err := runCatalog(context.Background(), config, persisted, source)
+	if again == nil || again.RunID != summary.RunID || !strings.Contains(err.Error(), "insufficient free space") {
+		t.Fatalf("unchanged catalog was rebuilt or the space check was skipped: %+v %v", again, err)
 	}
 }

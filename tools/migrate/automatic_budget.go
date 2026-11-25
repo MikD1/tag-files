@@ -1,11 +1,15 @@
 package migrate
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/mikd1/tag-files/app/internal/diskspace"
+	"github.com/mikd1/tag-files/app/internal/store"
 )
 
 type PlanStatistics struct {
@@ -84,19 +88,15 @@ func MeasureMetadata(root string) (MetadataMeasurement, error) {
 // Existing per-write capacity gates remain authoritative throughout transfer.
 func AutomaticBudget(m *Manifest, measured MetadataMeasurement, snapshotBytes, manifestBytes, partSize int64) (BudgetEvidence, error) {
 	e := BudgetEvidence{Version: 1, Method: "conservative-derived-v1; measured target allocation; capacity checked before every write", Metadata: measured, SnapshotBytes: snapshotBytes, ManifestBytes: manifestBytes}
-	if partSize == 0 {
-		partSize = 16 << 20
-	}
+	partSize = partSizeOrDefault(partSize)
 	if partSize < 5<<20 || partSize > 5<<30 || measured.Files < 0 {
 		return e, ErrBudget
 	}
-	for _, o := range m.Objects {
-		if !o.DeleteMarker {
-			var err error
-			e.Plan.SourceBytes, err = budgetAdd(e.Plan.SourceBytes, o.Size)
-			if err != nil {
-				return e, err
-			}
+	for _, o := range migratedObjects(m) {
+		var err error
+		e.Plan.SourceBytes, err = budgetAdd(e.Plan.SourceBytes, o.Size)
+		if err != nil {
+			return e, err
 		}
 	}
 	seen := map[string]bool{}
@@ -144,4 +144,103 @@ func AutomaticBudget(m *Manifest, measured MetadataMeasurement, snapshotBytes, m
 		return e, err
 	}
 	return e, nil
+}
+
+// Space is space.json: the free space the migration needs on the filesystem
+// that holds the migration state and the target, measured at catalog time.
+type Space struct {
+	Version        int            `json:"version"`
+	Filesystem     string         `json:"filesystem"`
+	BytesToCopy    int64          `json:"bytesToCopy"`
+	MetadataBytes  int64          `json:"metadataBytes"`
+	WritePeakBytes int64          `json:"writePeakBytes"`
+	ReserveBytes   int64          `json:"reserveBytes"`
+	ProbeTempBytes int64          `json:"probeTempBytes"`
+	RequiredBytes  int64          `json:"requiredBytes"`
+	AvailableBytes int64          `json:"availableBytes"`
+	Sufficient     bool           `json:"sufficient"`
+	Evidence       BudgetEvidence `json:"budgetEvidence"`
+}
+
+// Err reports insufficient space with the required and available bytes.
+func (s Space) Err() error {
+	if s.Sufficient {
+		return nil
+	}
+	return fmt.Errorf("%w: insufficient free space on %s: required %d bytes (%s), available %d bytes (%s)", ErrBudget, s.Filesystem, s.RequiredBytes, decimalGB(s.RequiredBytes), s.AvailableBytes, decimalGB(s.AvailableBytes))
+}
+
+func decimalGB(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
+
+// SpaceRequirement measures the free space the migration needs: the bytes
+// to copy, the metadata allowance, the write peak (2 × largest object + one
+// part + 256 MiB), the reserve max(10 GB, 10 % of the bytes to copy) and the
+// largest Image/Video primary for the probe temporary file. Target metadata
+// is measured on a scratch store in a temporary directory under dir, which
+// is removed again; available space is measured on dir.
+func SpaceRequirement(ctx context.Context, m *Manifest, catalog, dir string, partSize int64) (Space, error) {
+	space := Space{Version: 1, Filesystem: dir}
+	scratch, e := os.MkdirTemp(dir, ".space-metadata-")
+	if e != nil {
+		return space, e
+	}
+	defer os.RemoveAll(scratch)
+	db, e := store.Open(ctx, scratch)
+	if e != nil {
+		return space, e
+	}
+	if e = db.Close(); e != nil {
+		return space, e
+	}
+	measured, e := MeasureMetadata(scratch)
+	if e != nil {
+		return space, e
+	}
+	snapshot, e := os.Stat(filepath.Join(catalog, "snapshot.sqlite"))
+	if e != nil {
+		return space, e
+	}
+	manifest, e := os.Stat(filepath.Join(catalog, "manifest.json"))
+	if e != nil {
+		return space, e
+	}
+	partSize = partSizeOrDefault(partSize)
+	// The frozen manifest adds about one hash per part to the catalog
+	// manifest; the existing formula then allows four copies of it.
+	var hashes int64
+	for _, o := range migratedObjects(m) {
+		if o.Size > 0 {
+			hashes += (o.Size-1)/partSize + 2
+		}
+	}
+	if hashes > maxInt/128 {
+		return space, ErrBudget
+	}
+	manifestBytes, e := budgetAdd(manifest.Size(), 128*hashes)
+	if e != nil {
+		return space, e
+	}
+	evidence, e := AutomaticBudget(m, measured, snapshot.Size(), manifestBytes, partSize)
+	if e != nil {
+		return space, e
+	}
+	metadata := evidence.Budget.MetadataBytes
+	probe := probeObjects(m)
+	for _, o := range m.Objects {
+		if probe[o.Identity()] {
+			space.ProbeTempBytes = max(space.ProbeTempBytes, o.Size)
+		}
+	}
+	space.Evidence = evidence
+	space.BytesToCopy, space.MetadataBytes, space.WritePeakBytes, space.ReserveBytes = evidence.Plan.TargetBytes, metadata, evidence.Budget.WritePeakBytes, evidence.Budget.ReserveBytes
+	if space.RequiredBytes, e = budgetAdd(space.BytesToCopy, space.MetadataBytes, space.WritePeakBytes, space.ReserveBytes, space.ProbeTempBytes); e != nil {
+		return space, e
+	}
+	observed, e := diskspace.Measure(dir)
+	if e != nil {
+		return space, e
+	}
+	space.AvailableBytes = observed.AvailableBytes
+	space.Sufficient = space.AvailableBytes >= space.RequiredBytes
+	return space, nil
 }

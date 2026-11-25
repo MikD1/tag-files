@@ -8,7 +8,7 @@ import (
 )
 
 func TestCLIRefusesAmbiguousConfigurationBeforeNetwork(t *testing.T) {
-	for _, args := range [][]string{nil, {"scan"}, {"serve"}, {"copy", "-config", "missing"}} {
+	for _, args := range [][]string{nil, {"scan"}, {"serve"}, {"copy", "-config", "missing"}, {"verify", "-config", "missing"}, {"probe", "-config", "missing"}, {"catalog"}, {"auto"}, {"catalog", "-config", "missing"}} {
 		if e := run(context.Background(), args); e == nil {
 			t.Fatal("accepted ambiguous command", args)
 		}
@@ -31,12 +31,20 @@ func TestCredentialFilesAndDisjointRoots(t *testing.T) {
 		t.Fatal("credential symlink accepted")
 	}
 	root := t.TempDir()
-	s := settings{Database: filepath.Join(root, "source", "legacy.sqlite"), Archive: filepath.Join(root, "source", "archive"), TargetMetadata: filepath.Join(root, "target"), Journal: filepath.Join(root, "journal", "state.sqlite")}
+	s := settings{Database: filepath.Join(root, "source", "legacy.sqlite"), Catalog: filepath.Join(root, "source", "catalog"), NotMigrated: filepath.Join(root, "not-migrated.jsonl"), TargetMetadata: filepath.Join(root, "target"), Journal: filepath.Join(root, "journal", "state.sqlite")}
 	if e := rootsDisjoint(s); e == nil {
-		t.Fatal("source/archive overlap accepted")
+		t.Fatal("source/catalog overlap accepted")
 	}
-	s.Archive = filepath.Join(root, "archive")
+	s.Catalog = filepath.Join(root, "catalog")
 	if e := rootsDisjoint(s); e != nil {
 		t.Fatal(e)
+	}
+	s.NotMigrated = filepath.Join(root, "target", "not-migrated.jsonl")
+	if e := rootsDisjoint(s); e == nil {
+		t.Fatal("not-migrated list inside the target accepted")
+	}
+	s.NotMigrated = ""
+	if e := rootsDisjoint(s); e == nil {
+		t.Fatal("missing not-migrated list path accepted")
 	}
 }

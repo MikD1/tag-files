@@ -100,9 +100,20 @@ func apiCode(e error, codes ...string) bool {
 	return false
 }
 func encode(v any) string { b, _ := json.Marshal(v); return string(b) }
-func (s *S3Source) Inventory(ctx context.Context) (Inventory, error) {
+
+var _ Source = (*S3Source)(nil)
+
+// Inventory lists every object with HEAD metadata and tags. Only the catalog
+// uses it; it reads no object bytes.
+func (s *S3Source) Inventory(ctx context.Context) (Inventory, error) { return s.list(ctx, true) }
+
+// Listing lists objects, bucket configuration and multipart uploads without
+// per-object requests, for change detection.
+func (s *S3Source) Listing(ctx context.Context) (Inventory, error) { return s.list(ctx, false) }
+
+func (s *S3Source) list(ctx context.Context, heads bool) (Inventory, error) {
 	v := Inventory{Objects: []SourceObject{}, BucketConfiguration: map[string]string{"source-origin": s.origin}}
-	// An unlisted source bucket cannot silently disappear from a full archive.
+	// An unlisted source bucket cannot silently disappear from the catalog.
 	all, e := s.client.ListBuckets(ctx, &s3.ListBucketsInput{})
 	if e != nil {
 		return v, e
@@ -201,15 +212,15 @@ func (s *S3Source) Inventory(ctx context.Context) (Inventory, error) {
 	}
 	for idx := range v.Objects {
 		o := &v.Objects[idx]
-		if o.DeleteMarker {
+		if o.DeleteMarker || !heads {
 			continue
 		}
 		head, e := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(o.Bucket), Key: aws.String(o.Key), VersionId: optional(o.VersionID), IfMatch: optional(o.ETag)})
 		if e != nil {
-			return v, e
+			return v, sourceError(*o, e)
 		}
 		if aws.ToInt64(head.ContentLength) != o.Size || aws.ToString(head.ETag) != o.ETag {
-			return v, ErrSourceChanged
+			return v, fmt.Errorf("%w: %s changed while it was listed", ErrSourceChanged, o.Name())
 		}
 		o.ContentType = aws.ToString(head.ContentType)
 		o.Metadata = head.Metadata
@@ -244,17 +255,40 @@ func optional(s string) *string {
 	}
 	return &s
 }
-func (s *S3Source) Open(ctx context.Context, o SourceObject) (io.ReadCloser, error) {
+
+// sourceError names the object and marks a vanished or replaced object as a
+// source change.
+func sourceError(o SourceObject, e error) error {
+	if apiCode(e, "PreconditionFailed", "NoSuchKey", "NoSuchVersion", "NotFound", "InvalidRange") {
+		return fmt.Errorf("%w: %s: %v", ErrSourceChanged, o.Name(), e)
+	}
+	return fmt.Errorf("%s: %w", o.Name(), e)
+}
+
+// Open reads one exact version with If-Match on its listed ETag, from offset
+// to the end of the object.
+func (s *S3Source) Open(ctx context.Context, o SourceObject, offset int64) (io.ReadCloser, error) {
 	if o.DeleteMarker {
 		return nil, fmt.Errorf("cannot read delete marker")
 	}
-	out, e := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.Bucket), Key: aws.String(o.Key), VersionId: optional(o.VersionID), IfMatch: optional(o.ETag)})
-	if e != nil {
-		return nil, e
+	if offset < 0 || offset > o.Size || (offset == o.Size && offset != 0) {
+		return nil, fmt.Errorf("invalid source offset %d for %s", offset, o.Name())
 	}
-	if aws.ToInt64(out.ContentLength) != o.Size || aws.ToString(out.ETag) != o.ETag {
+	input := &s3.GetObjectInput{Bucket: aws.String(o.Bucket), Key: aws.String(o.Key), VersionId: optional(o.VersionID), IfMatch: optional(o.ETag)}
+	if offset > 0 {
+		input.Range = aws.String(fmt.Sprintf("bytes=%d-", offset))
+	}
+	out, e := s.client.GetObject(ctx, input)
+	if e != nil {
+		return nil, sourceError(o, e)
+	}
+	valid := aws.ToInt64(out.ContentLength) == o.Size-offset && aws.ToString(out.ETag) == o.ETag
+	if offset > 0 && aws.ToString(out.ContentRange) != fmt.Sprintf("bytes %d-%d/%d", offset, o.Size-1, o.Size) {
+		valid = false
+	}
+	if !valid {
 		out.Body.Close()
-		return nil, ErrSourceChanged
+		return nil, fmt.Errorf("%w: %s changed (size or ETag differs from the catalog)", ErrSourceChanged, o.Name())
 	}
 	return out.Body, nil
 }

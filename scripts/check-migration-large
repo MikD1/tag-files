@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-# Source/archive/target/journal and test temporary files live on the project
-# filesystem. This gate never places the 2 GiB source/archive under /tmp.
-# The fixture accepts only this exact already-built final owned-storage image.
-export TAG_FILES_MIGRATE_STORAGE_IMAGE=sha256:70aa8659fd1622ffce9c39a65024c83b3619c248eb8a71c55ccc6af6f0e17ea5
+# Source, catalog, journal, target and test temporary files live on the
+# project filesystem. This gate never places the 2 GiB source or the probe
+# temporary file under /tmp.
+# The target runs the owned-storage image named by TAG_FILES_MIGRATE_STORAGE_IMAGE,
+# by default the locally built tag-files-storage:local-check. It is resolved
+# once to its image ID, and the test pins every container to that exact ID.
+image=${TAG_FILES_MIGRATE_STORAGE_IMAGE:-tag-files-storage:local-check}
+if ! image_id=$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null) || [[ -z $image_id ]]; then
+    echo "storage image $image not found; build it first or set TAG_FILES_MIGRATE_STORAGE_IMAGE" >&2
+    exit 1
+fi
+echo "large migration target image: $image ($image_id)"
+export TAG_FILES_MIGRATE_STORAGE_IMAGE=$image_id
 export TAG_FILES_MIGRATE_LARGE_INTEGRATION=1
 unset GOROOT
 cd "$project_root/tools/migrate"

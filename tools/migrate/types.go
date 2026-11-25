@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 )
 
-const ArchiveVersion = 1
+// ManifestVersion identifies catalog and frozen manifests that read the
+// legacy storage in place. Archive manifests from older releases are refused.
+const ManifestVersion = 2
 
 var (
 	ErrSourceChanged = errors.New("frozen source changed")
@@ -49,12 +52,33 @@ type SourceObject struct {
 	ServerSideEncryption string            `json:"serverSideEncryption,omitempty"`
 	SSEKMSKeyID          string            `json:"sseKmsKeyId,omitempty"`
 	StorageClass         string            `json:"storageClass,omitempty"`
-	SHA256               string            `json:"sha256,omitempty"`
-	ArchivePath          string            `json:"archivePath,omitempty"`
+	// SHA256 (hex) and PartSHA256 (base64, one per Manifest.PartSize part) are
+	// set only for migrated objects in the frozen manifest, by the hash pass.
+	SHA256     string   `json:"sha256,omitempty"`
+	PartSHA256 []string `json:"partSha256,omitempty"`
 }
 
 func (o SourceObject) Identity() string {
 	return o.Bucket + "\x00" + o.Key + "\x00" + o.VersionID + fmt.Sprint(o.DeleteMarker)
+}
+
+// ListingIdentity is what a listing proves about an object without reading
+// it: bucket, key, version, size, ETag and last-modified time.
+func (o SourceObject) ListingIdentity() string {
+	b, _ := json.Marshal([]any{o.Bucket, o.Key, o.VersionID, o.DeleteMarker, o.Size, o.ETag, o.LastModified})
+	return string(b)
+}
+
+// Name identifies an object in messages for the operator.
+func (o SourceObject) Name() string {
+	name := o.Bucket + "/" + o.Key
+	if o.VersionID != "" {
+		name += " (version " + o.VersionID + ")"
+	}
+	if o.DeleteMarker {
+		name += " (delete marker)"
+	}
+	return name
 }
 
 type Multipart struct {
@@ -71,9 +95,18 @@ type Inventory struct {
 	Multipart           []Multipart       `json:"multipart,omitempty"`
 	BucketConfiguration map[string]string `json:"bucketConfiguration,omitempty"`
 }
+
+// Source reads the stopped legacy storage in place.
 type Source interface {
+	// Inventory lists every object with HEAD metadata and tags, bucket
+	// configuration and multipart uploads. Only the catalog uses it.
 	Inventory(context.Context) (Inventory, error)
-	Open(context.Context, SourceObject) (io.ReadCloser, error)
+	// Listing lists objects, bucket configuration and multipart uploads
+	// without per-object requests. Change detection uses it.
+	Listing(context.Context) (Inventory, error)
+	// Open reads one exact object version from offset to its end. It refuses
+	// when the object no longer matches its listed ETag and size.
+	Open(ctx context.Context, object SourceObject, offset int64) (io.ReadCloser, error)
 }
 type Destination interface {
 	Head(context.Context, string) (objectstore.Object, error)
@@ -81,10 +114,9 @@ type Destination interface {
 	Verify(context.Context, string, int64, string) (objectstore.Verified, error)
 }
 type NativeFile struct {
-	Path        string `json:"path"`
-	ArchivePath string `json:"archivePath"`
-	Size        int64  `json:"size"`
-	SHA256      string `json:"sha256"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 type Issue struct {
 	ID       string `json:"id"`
@@ -106,27 +138,27 @@ type SQLiteObservation struct {
 	ForeignKeyViolations [][]string `json:"foreignKeyViolations"`
 }
 
+// Manifest is the catalog of the legacy library. The catalog copy has no
+// object hashes; the frozen copy adds PartSize and the hashes of every
+// migrated object before the first target write.
 type Manifest struct {
-	SQLite            SQLiteObservation `json:"sqlite"`
-	Version           int               `json:"version"`
-	RunID             string            `json:"runId"`
-	CreatedAt         string            `json:"createdAt"`
-	SnapshotID        string            `json:"snapshotId"`
-	RollbackReference string            `json:"rollbackReference"`
-	Database          string            `json:"database"`
-	NativeFiles       []NativeFile      `json:"nativeFiles"`
-	SnapshotSHA256    string            `json:"snapshotSha256"`
-	RawRowsSHA256     string            `json:"rawRowsSha256"`
-	Inventory         Inventory         `json:"inventory"`
-	Objects           []SourceObject    `json:"objects"`
-	Model             Model             `json:"model"`
-	Issues            []Issue           `json:"issues"`
-	Fingerprint       string            `json:"fingerprint"`
-}
-type ScanConfig struct {
-	Database, Archive, SnapshotID, RollbackReference string
-	RollbackVerified                                 bool
-	ArchiveReserveBytes                              int64
+	SQLite              SQLiteObservation `json:"sqlite"`
+	Version             int               `json:"version"`
+	RunID               string            `json:"runId"`
+	CreatedAt           string            `json:"createdAt"`
+	SnapshotID          string            `json:"snapshotId"`
+	RollbackReference   string            `json:"rollbackReference"`
+	Database            string            `json:"database"`
+	NativeFiles         []NativeFile      `json:"nativeFiles"`
+	SnapshotSHA256      string            `json:"snapshotSha256"`
+	RawRowsSHA256       string            `json:"rawRowsSha256"`
+	Objects             []SourceObject    `json:"objects"`
+	Multipart           []Multipart       `json:"multipart,omitempty"`
+	BucketConfiguration map[string]string `json:"bucketConfiguration,omitempty"`
+	PartSize            int64             `json:"partSize,omitempty"`
+	Model               Model             `json:"model"`
+	Issues              []Issue           `json:"issues"`
+	Fingerprint         string            `json:"fingerprint"`
 }
 type Budget struct {
 	WritePeakBytes int64 `json:"writePeakBytes"`
@@ -134,10 +166,10 @@ type Budget struct {
 	ReserveBytes   int64 `json:"reserveBytes"`
 }
 type ApplyConfig struct {
-	Archive, Journal, TargetID string
-	PartSize, SinglePutLimit   int64
-	Budget                     Budget
-	Exceptions                 []Exception
+	Journal, TargetID        string
+	PartSize, SinglePutLimit int64
+	Budget                   Budget
+	Exceptions               []Exception
 	// Capacity must measure the destination filesystem, not the caller's host.
 	Capacity func(context.Context) (availableBytes, availableInodes int64, err error)
 }
@@ -158,6 +190,9 @@ type ItemResult struct {
 	Evidence             []string `json:"evidence"`
 }
 
+// Report is the final verification result. SourceObjectCount and SourceBytes
+// count the unique migrated source objects; ObjectsVerified and BytesVerified
+// count target objects, one per migrated item file.
 type Report struct {
 	Items             []ItemResult     `json:"items"`
 	SourceObjectCount int              `json:"sourceObjectCount"`
@@ -174,3 +209,12 @@ type Report struct {
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+const defaultPartSize int64 = 16 << 20
+
+func partSizeOrDefault(n int64) int64 {
+	if n == 0 {
+		return defaultPartSize
+	}
+	return n
+}

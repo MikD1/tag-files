@@ -113,11 +113,8 @@ func TestLegacyCategorySkippedTokensBlockInsteadOfInventingParity(t *testing.T) 
 		}
 	}
 	source := fixtureSource()
-	archive := filepath.Join(t.TempDir(), "archive")
-	m, err := Scan(ctx, ScanConfig{Database: p, Archive: archive, SnapshotID: "legacy-token-boundaries", RollbackReference: "fixture cold source", RollbackVerified: true}, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := frozenFixture(t, p, source, "legacy-token-boundaries", 0)
+	m := f.m
 	var exceptions []Exception
 	for index, q := range queries {
 		category := m.Model.Categories[index]
@@ -134,7 +131,7 @@ func TestLegacyCategorySkippedTokensBlockInsteadOfInventingParity(t *testing.T) 
 		for _, issue := range m.Issues {
 			if issue.Code == "invalid_category" && issue.Entity == fmt.Sprintf("category:%d", index+100) && issue.Blocking {
 				found = true
-				exceptions = append(exceptions, Exception{IssueID: issue.ID, Decision: "archive_only", Owner: "fixture owner", Reason: "keep ambiguous raw query in frozen archive"})
+				exceptions = append(exceptions, Exception{IssueID: issue.ID, Decision: "archive_only", Owner: "fixture owner", Reason: "ambiguous raw query is not migrated and stays in the old installation"})
 			}
 		}
 		if found != q.block {
@@ -147,7 +144,7 @@ func TestLegacyCategorySkippedTokensBlockInsteadOfInventingParity(t *testing.T) 
 	}
 	defer target.Close()
 	destination := newDestination()
-	c := ApplyConfig{Archive: archive, Journal: filepath.Join(t.TempDir(), "journal.sqlite"), TargetID: "legacy-queries", Budget: Budget{ReserveBytes: 1}, Capacity: func(_ context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
+	c := ApplyConfig{Journal: f.journal, TargetID: "legacy-queries", Budget: Budget{ReserveBytes: 1}, Capacity: func(_ context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
 	if err = Apply(ctx, c, m, source, target, destination); !errors.Is(err, ErrUnresolved) {
 		t.Fatalf("unsafe categories passed copy gate: %v", err)
 	}
@@ -163,7 +160,7 @@ func TestLegacyCategorySkippedTokensBlockInsteadOfInventingParity(t *testing.T) 
 	}
 	report, err := Verify(ctx, c, m, source, target, destination)
 	if err != nil || !report.Complete {
-		t.Fatalf("explicitly archived query verification: %+v %v", report, err)
+		t.Fatalf("explicitly not-migrated query verification: %+v %v", report, err)
 	}
 	for _, category := range report.Categories {
 		q := queries[category.ID-100]
