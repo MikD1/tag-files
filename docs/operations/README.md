@@ -130,7 +130,8 @@ The `Publish` workflow promotes the tested images to
 `ghcr.io/mikd1/tag-files-app:0.21.0`, `ghcr.io/mikd1/tag-files-storage:0.21.0` and
 `ghcr.io/mikd1/tag-files-migrate:0.21.0`. Every stable publication also moves the
 `0.21` and `latest` tags, even for an older patch line. Native checks include a
-disposable SQLite/MinIO migration and rollback rehearsal before the image
+migration rehearsal on disposable SQLite/MinIO libraries, which checks that the
+old installation stays unchanged as the rollback point, before the image
 identities are sealed. After publication the workflow creates the release and
 attaches `setup.sh`, `compose.yml`, `migrate.sh`, `migration.env` and
 `SHA256SUMS`. The installer embeds the release version and pins the pulled image
@@ -165,7 +166,9 @@ Secrets (values never leave the deployment):
 - `data/media/config/s3.json`: the storage's copy of the app credential and a
   bootstrap admin credential.
 - `TARGET_DIR.migration/` after a migration: copies of source and target
-  credentials.
+  credentials (`source-secrets/`, `target-secrets/`, `source-minio.env`) and the
+  small rollback copy of the legacy database and deployment files
+  (`legacy-files/`).
 
 The application reads these environment variables:
 
