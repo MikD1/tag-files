@@ -259,9 +259,9 @@ available. Keep the per-object budget gate.
 - [ ] Go tool: streaming copy, journal v2, HEAD-only verification, change detection
 - [ ] Go tool: `catalog`/`auto` CLI, manual subcommands removed, unit tests (counting source)
 - [ ] Large check: `large_cli_integration_test.go` on `auto`, portable image (7dzq)
-- [ ] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
-- [ ] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
-- [ ] `scripts/test_migrate_host.py` and host Go tests
+- [x] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
+- [x] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
+- [x] `scripts/test_migrate_host.py` and host Go tests
 - [ ] Rehearsal `scripts/test_migrate.py` adapted and passing
 - [ ] `scripts/check` passes; large migration check passes
 - [ ] Docs: migration, operations, development, decisions, C4
@@ -285,3 +285,12 @@ available. Keep the per-object budget gate.
   issues are dropped in favour of `not-migrated.jsonl`.
 - `7dzq` (portable `check-migration-large` image) is done here, because the
   large check cannot run on this machine otherwise.
+- Host side: `checkWriters` requires read-only mounts of temporary containers
+  only where they overlap the source; `migrate-run` keeps its writable `/work`
+  and `/target`. Cost if wrong: none for source protection.
+- Host side: `source-minio.env` also carries the legacy `HOME`, so the
+  `TMPFS=$HOME/.minio` line matches the directory MinIO uses. A `HOME` whose
+  `.minio` falls inside `/data` is refused.
+- Host side: `verify-source` re-hashes the legacy database copy in
+  `legacy-files/` on each call: one database-sized read per phase boundary,
+  never the media.
