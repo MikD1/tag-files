@@ -254,11 +254,11 @@ available. Keep the per-object budget gate.
 ## Plan
 
 - [x] Design contract (`design.md`)
-- [ ] Go tool: catalog, object-use function, `not-migrated.jsonl`, free-space check
-- [ ] Go tool: hash pass with checkpoint and probe, frozen manifest
-- [ ] Go tool: streaming copy, journal v2, HEAD-only verification, change detection
-- [ ] Go tool: `catalog`/`auto` CLI, manual subcommands removed, unit tests (counting source)
-- [ ] Large check: `large_cli_integration_test.go` on `auto`, portable image (7dzq)
+- [x] Go tool: catalog, object-use function, `not-migrated.jsonl`, free-space check
+- [x] Go tool: hash pass with checkpoint and probe, frozen manifest
+- [x] Go tool: streaming copy, journal v2, HEAD-only verification, change detection
+- [x] Go tool: `catalog`/`auto` CLI, manual subcommands removed, unit tests (counting source)
+- [x] Large check: `large_cli_integration_test.go` on `auto`, portable image (7dzq)
 - [x] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
 - [x] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
 - [x] `scripts/test_migrate_host.py` and host Go tests
@@ -294,3 +294,15 @@ available. Keep the per-object budget gate.
 - Host side: `verify-source` re-hashes the legacy database copy in
   `legacy-files/` on each call: one database-sized read per phase boundary,
   never the media.
+- Go tool: a migrated object that is no longer the latest version refuses,
+  beyond the listing-identity rule. Cost if wrong: a refusal where a run could
+  have continued.
+- Go tool: multipart objects rely on `objectstore.Client.Complete`, which
+  already reads the whole object back; the whole SHA-256 is checked from its
+  result. Single puts are read back with `Verify`.
+- Go tool: target credentials are hashed into `automatic.json` at the first
+  `auto` and enforced afterwards; `catalog` needs no target secrets.
+- Go tool: `SourceObjectCount`/`SourceBytes` in the report count unique
+  migrated objects (report version 2). A damaged checkpoint line in the middle
+  of `hashes.jsonl`, or a complete catalog that fails verification, refuses and
+  is kept.
