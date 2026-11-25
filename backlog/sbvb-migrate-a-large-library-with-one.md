@@ -54,7 +54,8 @@ The stopped old installation stays as the rollback point.
 
 Current flow, where the copies come from, read counts, code constraints and the
 rejected backup/restore path: [research.md](sbvb-migrate-a-large-library-with-one/research.md).
-Read it first.
+Read it first. The implementation contract between the Go tool and the host
+side is in [design.md](sbvb-migrate-a-large-library-with-one/design.md).
 
 ### Target flow
 
@@ -252,8 +253,35 @@ available. Keep the per-object budget gate.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Design contract (`design.md`)
+- [ ] Go tool: catalog, object-use function, `not-migrated.jsonl`, free-space check
+- [ ] Go tool: hash pass with checkpoint and probe, frozen manifest
+- [ ] Go tool: streaming copy, journal v2, HEAD-only verification, change detection
+- [ ] Go tool: `catalog`/`auto` CLI, manual subcommands removed, unit tests (counting source)
+- [ ] Large check: `large_cli_integration_test.go` on `auto`, portable image (7dzq)
+- [ ] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
+- [ ] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
+- [ ] `scripts/test_migrate_host.py` and host Go tests
+- [ ] Rehearsal `scripts/test_migrate.py` adapted and passing
+- [ ] `scripts/check` passes; large migration check passes
+- [ ] Docs: migration, operations, development, decisions, C4
+- [ ] Independent review, fixes
+- [ ] Close task
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Final verification checks each target object by HEAD (size, content type,
+  metadata) and the ETag recorded right after the full read-back; the object
+  client exposes no stored SHA-256 on HEAD. Cost if wrong: a silent storage
+  change that keeps the ETag goes unnoticed until the app reads the object.
+- The free-space check measures the migration-state filesystem only: the target
+  is created by renaming a setup stage out of that directory, so both always
+  share a filesystem. Cost if wrong: none known.
+- The storage stat snapshot is taken once in `prepare`, before the first
+  temporary MinIO start, so changes made by any later run are reported. Cost if
+  wrong: a warning for files MinIO rewrites at startup.
+- Delete markers are counted in `plan.json`, not listed in
+  `not-migrated.jsonl`; they have no bytes. Per-object `quarantined_object`
+  issues are dropped in favour of `not-migrated.jsonl`.
+- `7dzq` (portable `check-migration-large` image) is done here, because the
+  large check cannot run on this machine otherwise.
