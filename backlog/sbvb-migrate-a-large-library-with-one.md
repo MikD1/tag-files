@@ -262,9 +262,9 @@ available. Keep the per-object budget gate.
 - [x] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
 - [x] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
 - [x] `scripts/test_migrate_host.py` and host Go tests
-- [ ] Rehearsal `scripts/test_migrate.py` adapted and passing
+- [x] Rehearsal `scripts/test_migrate.py` adapted and passing
 - [ ] `scripts/check` passes; large migration check passes
-- [ ] Docs: migration, operations, development, decisions, C4
+- [x] Docs: migration, operations, development, decisions, C4
 - [ ] Independent review, fixes
 - [ ] Close task
 
@@ -306,3 +306,7 @@ available. Keep the per-object budget gate.
   migrated objects (report version 2). A damaged checkpoint line in the middle
   of `hashes.jsonl`, or a complete catalog that fails verification, refuses and
   is kept.
+- `unknown_thumbnail_status` now marks the item invalid, so its accepted
+  `archive_only` decision leaves the row and its files in the old installation,
+  like every other row that is not migrated. Before, the row was imported
+  without a poster. Cost if wrong: such rows need a manual re-upload.
