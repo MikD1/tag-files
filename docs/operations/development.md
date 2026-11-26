@@ -71,7 +71,8 @@ that unused files stay behind and are listed in `not-migrated.jsonl`, that the
 migration state holds no media copy, and that the old installation starts again
 afterwards. It also covers interruptions in the hash pass and the copy, the
 watchdog, explicit source issue decisions, old-format state and insufficient
-free space:
+free space. It checks the progress and count report and confirms that a missing
+target link stops startup.
 
 ```sh
 docker build --build-arg APP_IMAGE=tag-files-app:local \

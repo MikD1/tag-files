@@ -4,14 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"sort"
 
+	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 	"github.com/mikd1/tag-files/app/internal/search"
 	"github.com/mikd1/tag-files/app/internal/store"
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 func rowEqual(ctx context.Context, db *sql.DB, query string, expected []any, args ...any) error {
@@ -36,6 +39,33 @@ func value[T any](v *T) any {
 	}
 	return *v
 }
+
+type targetFile struct {
+	id, role, bucket, key string
+}
+
+// Only media referenced by the new catalog contributes to the table.
+// Close the SQLite cursor before performing any storage requests.
+func publishedFiles(ctx context.Context, db *sql.DB) ([]targetFile, error) {
+	rows, err := db.QueryContext(ctx, `SELECT a.id,a.role,a.bucket,a.object_key
+		FROM assets a JOIN items i ON a.item_id=i.id
+		WHERE a.state='published' AND (a.role='poster' OR i.primary_asset_id=a.id)
+		ORDER BY a.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var files []targetFile
+	for rows.Next() {
+		var f targetFile
+		if err = rows.Scan(&f.id, &f.role, &f.bucket, &f.key); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+
 func verifyCatalog(ctx context.Context, m *Manifest, plans []mapping, decisions map[string]string, db *store.Store, report *Report) error {
 	q := db.Reader()
 	counts := map[string]int{"items": 0, "tags": 0, "collections": 0, "item_tags": 0, "saved_searches": 0, "assets": 0, "upload_sessions": 0, "jobs": 0, "cleanup_receipts": 0, "object_write_intents": 0, "operation_results": 0, "operation_targets": 0, "navigation_contexts": 0, "view_events": 0, "deletion_assets": 0, "upload_parts": 0}
@@ -199,6 +229,15 @@ func Verify(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store
 		return report, e
 	}
 	plans := makePlans(m, library)
+	meter := progress.For(ctx, progress.Verify)
+	byAsset := make(map[string]*mapping, len(plans))
+	var totalBytes int64
+	for i := range plans {
+		p := &plans[i]
+		byAsset[p.AssetID] = p
+		totalBytes += p.Size
+	}
+	meter.SetTotal(int64(len(plans)), totalBytes)
 	j, e := openJournal(ctx, c, m, db, plans)
 	if e != nil {
 		return report, e
@@ -211,39 +250,82 @@ func Verify(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store
 	if unfinished != 0 {
 		return report, fmt.Errorf("%d mapping checkpoints are not imported", unfinished)
 	}
-	for _, p := range plans {
-		info, e := d.Head(ctx, p.Key)
+	decisions, _ := resolve(m, c.Exceptions) // checkedManifest already validated every exception.
+	counts := sourceCounts(m, decisions)
+	if e = counts.readTarget(ctx, db.Reader()); e != nil {
+		return report, e
+	}
+	files, e := publishedFiles(ctx, db.Reader())
+	if e != nil {
+		return report, e
+	}
+	// Keep the first object discrepancy while collecting actual HEAD counts
+	// for the entire table. An unknown observation (such as a network error)
+	// cannot be reported as a missing file.
+	var firstObjectError error
+	for _, file := range files {
+		if file.bucket != "tag-files" || !domain.OwnedObjectKey(library, file.id, file.role, file.key) {
+			return report, fmt.Errorf("invalid target object location for asset %s", file.id)
+		}
+		info, e := d.Head(ctx, file.key)
 		if e != nil {
-			return report, fmt.Errorf("target object %s: %w", p.Key, e)
+			if notFound(e) {
+				if firstObjectError == nil {
+					firstObjectError = fmt.Errorf("target object %s: %w", file.key, e)
+				}
+				continue
+			}
+			return report, fmt.Errorf("target object %s: %w", file.key, e)
+		}
+		if file.role == "primary" {
+			counts.Rows[countPrimaries].New++
+		} else {
+			counts.Rows[countPosters].New++
+		}
+		counts.Rows[countBytes].New += info.Size
+		p := byAsset[file.id]
+		if p == nil || p.Key != file.key {
+			if firstObjectError == nil {
+				firstObjectError = fmt.Errorf("unexpected target object %s", file.key)
+			}
+			continue
 		}
 		recorded, e := j.recordedETag(ctx, p.ID)
 		if e != nil {
 			return report, e
 		}
-		if !recorded.Valid {
-			return report, fmt.Errorf("target object %s has no ETag recorded at its read-back", p.Key)
+		switch {
+		case !recorded.Valid:
+			e = fmt.Errorf("target object %s has no ETag recorded at its read-back", p.Key)
+		case info.Size != p.Size || info.ETag != recorded.String:
+			e = fmt.Errorf("%w: target object %s size or ETag differs", objectstore.ErrIntegrity, p.Key)
+		case info.ContentType != p.ContentType || !equalMetadata(info.Metadata, p.Metadata):
+			e = fmt.Errorf("target object metadata mismatch: %s", p.Key)
 		}
-		if info.Size != p.Size || info.ETag != recorded.String {
-			return report, fmt.Errorf("%w: target object %s size or ETag differs", objectstore.ErrIntegrity, p.Key)
-		}
-		if info.ContentType != p.ContentType || !equalMetadata(info.Metadata, p.Metadata) {
-			return report, fmt.Errorf("target object metadata mismatch: %s", p.Key)
+		if e != nil {
+			if firstObjectError == nil {
+				firstObjectError = e
+			}
+			continue
 		}
 		report.ObjectsVerified++
-		report.BytesVerified += p.Size
+		report.BytesVerified += info.Size
+		meter.Add(1, info.Size)
 	}
-	decisions, _ := resolve(m, c.Exceptions)
-	if e = verifyCatalog(ctx, m, plans, decisions, db, &report); e != nil {
-		return report, e
+	report.Counts = counts
+	targetErr := errors.Join(counts.compare(), firstObjectError)
+	if targetErr == nil {
+		targetErr = verifyCatalog(ctx, m, plans, decisions, db, &report)
 	}
-	var rowCount int
-	if e = j.db.QueryRowContext(ctx, `SELECT count(*) FROM row_mapping`).Scan(&rowCount); e != nil {
-		return report, e
+	if targetErr == nil {
+		var rowCount int
+		targetErr = j.db.QueryRowContext(ctx, `SELECT count(*) FROM row_mapping`).Scan(&rowCount)
+		if targetErr == nil && rowCount != len(rowMappings(m)) {
+			targetErr = fmt.Errorf("row mapping checkpoint count mismatch")
+		}
 	}
-	if rowCount != len(rowMappings(m)) {
-		return report, fmt.Errorf("row mapping checkpoint count mismatch")
-	}
-	if _, e = checkSource(ctx, m, s, warningsPath(c)); e != nil {
+	counts.Warnings, e = checkSource(ctx, m, s, warningsPath(c))
+	if e = errors.Join(targetErr, e); e != nil {
 		return report, e
 	}
 	for _, o := range migratedObjects(m) {

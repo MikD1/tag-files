@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 // FreezeConfig configures the hash pass and the frozen manifest.
@@ -243,15 +245,25 @@ func Freeze(ctx context.Context, c FreezeConfig, catalog *Manifest, s Source) (*
 		report.Tool = tool.version
 	}
 	results := map[string]hashRecord{}
-	buffer := make([]byte, 128<<10)
-	for _, o := range migratedObjects(&m) {
-		if e = ctx.Err(); e != nil {
-			return nil, report, e
-		}
+	objects := migratedObjects(&m)
+	meter := progress.For(ctx, progress.Hash)
+	var totalBytes int64
+	for _, o := range objects {
+		totalBytes += o.Size
 		// A failed probe is not reused: a rerun reads that object again, so a
 		// one-off ffprobe failure does not repeat on every rerun.
 		if r, ok := checkpoint.records[hashKey(o, partSize)]; ok && (!needProbe[o.Identity()] || r.Probe != nil && r.Probe.Openable) {
 			results[o.Identity()] = r
+			meter.Restore(1, o.Size)
+		}
+	}
+	meter.SetTotal(int64(len(objects)), totalBytes)
+	buffer := make([]byte, 128<<10)
+	for _, o := range objects {
+		if e = ctx.Err(); e != nil {
+			return nil, report, e
+		}
+		if _, ok := results[o.Identity()]; ok {
 			continue
 		}
 		r, e := hashObject(ctx, c.Dir, o, partSize, tool, needProbe[o.Identity()], s, buffer)
@@ -262,6 +274,7 @@ func Freeze(ctx context.Context, c FreezeConfig, catalog *Manifest, s Source) (*
 			return nil, report, e
 		}
 		results[o.Identity()] = r
+		meter.Add(1, 0)
 	}
 	for i, o := range m.Objects {
 		if r, ok := results[o.Identity()]; ok {
@@ -319,7 +332,7 @@ func hashObject(ctx context.Context, dir string, o SourceObject, partSize int64,
 		defer func() { temp.Close(); os.Remove(temp.Name()) }()
 		sink = io.MultiWriter(hasher, temp)
 	}
-	n, e := io.CopyBuffer(sink, io.LimitReader(body, o.Size+1), buffer)
+	n, e := io.CopyBuffer(progress.For(ctx, progress.Hash).TrackBytes(sink), io.LimitReader(body, o.Size+1), buffer)
 	if e != nil {
 		return r, fmt.Errorf("read %s: %w", o.Name(), e)
 	}

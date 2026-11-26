@@ -18,6 +18,7 @@ import (
 
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 	migrate "github.com/mikd1/tag-files/app/tools/migrate"
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 // automaticVersion 2 records read the legacy storage in place. Version 1
@@ -341,48 +342,51 @@ func prepareSource(ctx context.Context, config string, s *settings, state *autom
 	return source, writePrivateJSON(config, *s)
 }
 
+type catalogResult struct {
+	manifest *migrate.Manifest
+	frozen   *migrate.Manifest
+	plan     migrate.PlanSummary
+}
+
 // ensureCatalog reads (or rebuilds before copying) the catalog and writes
 // source-issues.json, plan.json and not-migrated.jsonl. Once copying started
 // it returns the frozen manifest too, and refuses any change instead of a
 // rebuild.
-func ensureCatalog(ctx context.Context, s settings, state *automaticState, source migrate.Source) (*migrate.Manifest, *migrate.Manifest, error) {
+func ensureCatalog(ctx context.Context, s settings, state *automaticState, source migrate.Source) (*catalogResult, error) {
 	var frozen *migrate.Manifest
 	if state.CopyStarted {
 		var err error
 		if frozen, err = migrate.LoadFrozen(journalDir(s)); err != nil {
-			return nil, nil, fmt.Errorf("frozen manifest unusable after copying began; resume refused: %w", err)
+			return nil, fmt.Errorf("frozen manifest unusable after copying began; resume refused: %w", err)
 		}
 	}
 	if state.Stage == stagePrepared {
 		if err := state.stage(stageCataloging); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	m, err := migrate.EnsureCatalog(ctx, migrate.CatalogConfig{Database: s.Database, Catalog: s.Catalog, SnapshotID: s.SnapshotID, RollbackReference: s.RollbackReference, Warnings: filepath.Join(journalDir(s), "source-warnings.json"), Frozen: frozen}, source)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err = writePrivateJSON(filepath.Join(journalDir(s), "source-issues.json"), m.Issues); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	plan := migrate.Plan(m)
 	plan.NotMigrated.List = s.NotMigrated
 	if err = writePrivateJSON(filepath.Join(journalDir(s), "plan.json"), plan); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err = migrate.WriteNotMigrated(s.NotMigrated, m); err != nil {
-		return nil, nil, err
-	}
-	for _, bucket := range plan.LifecycleBuckets {
-		fmt.Fprintf(os.Stderr, "warning: bucket %s has lifecycle rules; expiry of a migrated object refuses the migration, other expiry only gives a warning\n", bucket)
+		return nil, err
 	}
 	if !state.CopyStarted && (state.RunID != m.RunID || state.Stage == stageCataloging) {
 		state.RunID, state.Budget = m.RunID, nil
 		if err = state.stage(stageCataloged); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return m, frozen, nil
+	return &catalogResult{m, frozen, plan}, nil
 }
 
 // checkSpace measures the free space requirement before copying starts and
@@ -395,170 +399,217 @@ func checkSpace(ctx context.Context, s settings, m *migrate.Manifest) (*migrate.
 	if err = writePrivateJSON(filepath.Join(journalDir(s), "space.json"), space); err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "free space on %s: required %d bytes (%.1f GB), available %d bytes (%.1f GB)\n", space.Filesystem, space.RequiredBytes, float64(space.RequiredBytes)/1e9, space.AvailableBytes, float64(space.AvailableBytes)/1e9)
 	return &space, space.Err()
 }
 
-type catalogSummary struct {
-	RunID              string `json:"runId"`
-	SourceFingerprint  string `json:"sourceFingerprint"`
-	MigratedObjects    int    `json:"migratedObjects"`
-	MigratedBytes      int64  `json:"migratedBytes"`
-	TargetObjects      int    `json:"targetObjects"`
-	TargetBytes        int64  `json:"targetBytes"`
-	NotMigratedObjects int    `json:"notMigratedObjects"`
-	NotMigratedBytes   int64  `json:"notMigratedBytes"`
-	DeleteMarkers      int    `json:"deleteMarkers"`
-	Issues             int    `json:"issues"`
-	BlockingIssues     int    `json:"blockingIssues"`
-	CopyStarted        bool   `json:"copyStarted"`
-	RequiredBytes      int64  `json:"requiredBytes,omitempty"`
-	AvailableBytes     int64  `json:"availableBytes,omitempty"`
-	SufficientSpace    bool   `json:"sufficientSpace"`
-}
-
-// runCatalog reads the catalog without target credentials. It stops with an
-// error for unresolved blocking issues or insufficient free space; both are
-// reported together. source is injected only by tests.
-func runCatalog(ctx context.Context, config string, s settings, source migrate.Source) (summary *catalogSummary, err error) {
+// runCatalog reads the catalog without target credentials. The plan is shown
+// even when blocking source issues or insufficient free space stop the run.
+func runCatalog(ctx context.Context, config string, s settings, source migrate.Source, out io.Writer) (err error) {
 	state, err := openAutomatic(s)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer state.close()
 	defer func() { err = errors.Join(err, ownOutputs(s)) }()
 	if err = ownOutputs(s); err != nil {
-		return nil, err
+		return err
 	}
-	if source, err = prepareSource(ctx, config, &s, state, source); err != nil {
-		return nil, err
-	}
-	m, _, err := ensureCatalog(ctx, s, state, source)
-	if err != nil {
-		return nil, err
-	}
-	plan := migrate.Plan(m)
-	summary = &catalogSummary{RunID: m.RunID, SourceFingerprint: m.Fingerprint, MigratedObjects: plan.Migrated.SourceObjects, MigratedBytes: plan.Migrated.SourceBytes, TargetObjects: plan.Migrated.TargetObjects, TargetBytes: plan.Migrated.TargetBytes, NotMigratedObjects: plan.NotMigrated.Objects, NotMigratedBytes: plan.NotMigrated.Bytes, DeleteMarkers: plan.NotMigrated.DeleteMarkers, Issues: plan.Issues, BlockingIssues: plan.BlockingIssues, CopyStarted: state.CopyStarted}
-	var errs []error
-	if e := migrate.ValidateExceptions(m, s.Exceptions); e != nil {
-		errs = append(errs, fmt.Errorf("review source-issues.json and add explicit named Exceptions to the retained config: %w", e))
-	}
-	if !state.CopyStarted {
-		space, e := checkSpace(ctx, s, m)
-		if space != nil {
-			summary.RequiredBytes, summary.AvailableBytes, summary.SufficientSpace = space.RequiredBytes, space.AvailableBytes, space.Sufficient
+	var plan string
+	stepErr := migrationStep(ctx, config, progress.Catalog, out, func(ctx context.Context) error {
+		source, err := prepareSource(ctx, config, &s, state, source)
+		if err != nil {
+			return err
 		}
-		errs = append(errs, e)
-	}
-	return summary, errors.Join(errs...)
+		catalog, err := ensureCatalog(ctx, s, state, source)
+		if err != nil {
+			return err
+		}
+		var space *migrate.Space
+		var spaceErr error
+		if !state.CopyStarted {
+			space, spaceErr = checkSpace(ctx, s, catalog.manifest)
+		}
+		decisionsErr := migrate.ValidateExceptions(catalog.manifest, s.Exceptions)
+		plan = formatPlan(config, s, catalog, space, decisionsErr)
+		return errors.Join(decisionsErr, spaceErr)
+	})
+	// Flush the completed progress line before printing the multi-line plan.
+	_, outputErr := io.WriteString(out, plan)
+	return errors.Join(stepErr, outputErr)
 }
 
-func runAutomatic(ctx context.Context, config string, s settings) (report any, err error) {
+func runAutomatic(ctx context.Context, config string, s settings) (err error) {
 	state, err := openAutomatic(s)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer state.close()
 	defer func() { err = errors.Join(err, ownOutputs(s)) }()
 	if err = ownOutputs(s); err != nil {
-		return nil, err
+		return err
 	}
 	if err = state.bindTarget(s); err != nil {
-		return nil, err
+		return err
 	}
 	targetConfig, err := endpointConfig(s.Target)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	source, err := prepareSource(ctx, config, &s, state, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	return automatic(ctx, config, s, state, source, targetConfig)
 }
 
-func automatic(ctx context.Context, config string, s settings, state *automaticState, source migrate.Source, targetConfig objectstore.Config) (any, error) {
-	m, frozen, err := ensureCatalog(ctx, s, state, source)
-	if err != nil {
-		return nil, err
-	}
-	if err = migrate.ValidateExceptions(m, s.Exceptions); err != nil {
-		return nil, fmt.Errorf("review source-issues.json and add explicit named Exceptions to the retained config: %w", err)
+func automatic(ctx context.Context, config string, s settings, state *automaticState, source migrate.Source, targetConfig objectstore.Config) error {
+	var frozen *migrate.Manifest
+	prepare := func(ctx context.Context) error {
+		var err error
+		frozen, err = automaticManifest(ctx, config, s, state, source)
+		return err
 	}
 	if !state.CopyStarted {
-		if _, err = checkSpace(ctx, s, m); err != nil {
-			return nil, err
-		}
-		// The hash pass runs before the target metadata store is opened.
-		if err = state.stage(stageHashing); err != nil {
-			return nil, err
-		}
-		var probe migrate.ProbeReport
-		frozen, probe, err = migrate.Freeze(ctx, migrate.FreezeConfig{Dir: journalDir(s), PartSize: s.PartSize, FFprobe: s.FFprobe}, m, source)
-		if err != nil {
-			return nil, err
-		}
-		if err = writePrivateJSON(filepath.Join(journalDir(s), "probe.json"), probe); err != nil {
-			return nil, err
-		}
-		if err = migrate.ValidateProbe(frozen, probe, s.Exceptions); err != nil {
-			return nil, err
-		}
-		if err = state.stage(stageFrozen); err != nil {
-			return nil, err
+		if err := migrationStep(ctx, config, progress.Hash, os.Stderr, prepare); err != nil {
+			return err
 		}
 	}
-	t, err := openTarget(ctx, s, targetConfig)
+	var t *target
+	defer func() {
+		if t != nil {
+			t.Close()
+		}
+	}()
+	openLibrary := func(ctx context.Context) error {
+		if frozen == nil {
+			// On resume, revalidate the frozen source before opening the target.
+			if err := prepare(ctx); err != nil {
+				return err
+			}
+		}
+		var err error
+		t, err = openTarget(ctx, s, targetConfig)
+		return err
+	}
+	// An imported library goes straight back to verification. Reapplying an
+	// already imported catalog could mask the difference we need to report.
+	if state.Stage != stageVerifying && state.Stage != stageVerified {
+		err := migrationStep(ctx, config, progress.Copy, os.Stderr, func(ctx context.Context) error {
+			if err := openLibrary(ctx); err != nil {
+				return err
+			}
+			if err := prepareCopy(config, &s, state, frozen); err != nil {
+				return err
+			}
+			return migrate.Apply(ctx, t.applyConfig(s), frozen, source, t.db, t.client)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if err := state.stage(stageVerifying); err != nil {
+		return err
+	}
+	if err := migrationStep(ctx, config, progress.Verify, os.Stderr, func(ctx context.Context) error {
+		if t == nil {
+			if err := openLibrary(ctx); err != nil {
+				return err
+			}
+		}
+		result, verifyErr := migrate.Verify(ctx, t.applyConfig(s), frozen, source, t.db, t.client)
+		return saveVerification(journalDir(s), result, verifyErr)
+	}); err != nil {
+		return err
+	}
+	return state.stage(stageVerified)
+}
+
+func automaticManifest(ctx context.Context, config string, s settings, state *automaticState, source migrate.Source) (*migrate.Manifest, error) {
+	previousRun := state.RunID
+	catalog, err := ensureCatalog(ctx, s, state, source)
 	if err != nil {
 		return nil, err
 	}
-	defer t.Close()
+	m := catalog.manifest
+	decisionsErr := migrate.ValidateExceptions(m, s.Exceptions)
+	if state.CopyStarted {
+		return catalog.frozen, decisionsErr
+	}
+	space, spaceErr := checkSpace(ctx, s, m)
+	var planErr error
+	// A standalone auto command or a rebuilt catalog needs to show the
+	// actual plan before copying. Normally catalog already printed it.
+	if previousRun != m.RunID {
+		_, planErr = io.WriteString(os.Stderr, formatPlan(config, s, catalog, space, decisionsErr))
+	}
+	if err := errors.Join(decisionsErr, spaceErr, planErr); err != nil {
+		return nil, err
+	}
+	if err := state.stage(stageHashing); err != nil {
+		return nil, err
+	}
+	frozen, probe, err := migrate.Freeze(ctx, migrate.FreezeConfig{Dir: journalDir(s), PartSize: s.PartSize, FFprobe: s.FFprobe}, m, source)
+	if err != nil {
+		return nil, err
+	}
+	if err := writePrivateJSON(filepath.Join(journalDir(s), "probe.json"), probe); err != nil {
+		return nil, err
+	}
+	if err := migrate.ValidateProbe(frozen, probe, s.Exceptions); err != nil {
+		return nil, err
+	}
+	return frozen, state.stage(stageFrozen)
+}
+
+func prepareCopy(config string, s *settings, state *automaticState, frozen *migrate.Manifest) error {
 	if !state.CopyStarted || state.Budget == nil {
 		measured, err := migrate.MeasureMetadata(s.TargetMetadata)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		snapshot, err := os.Stat(filepath.Join(s.Catalog, "snapshot.sqlite"))
 		if err != nil {
-			return nil, err
+			return err
 		}
-		manifest, err := os.Stat(filepath.Join(journalDir(s), "manifest.json"))
+		manifest, err := os.Stat(filepath.Join(journalDir(*s), "manifest.json"))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		evidence, err := migrate.AutomaticBudget(frozen, measured, snapshot.Size(), manifest.Size(), s.PartSize)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		state.Budget = &evidence
 	}
 	s.Budget = state.Budget.Budget
-	if err = writePrivateJSON(config, s); err != nil {
-		return nil, err
+	if err := writePrivateJSON(config, s); err != nil {
+		return err
 	}
-	if err = writePrivateJSON(filepath.Join(journalDir(s), "budget.json"), state.Budget); err != nil {
-		return nil, err
+	if err := writePrivateJSON(filepath.Join(journalDir(*s), "budget.json"), state.Budget); err != nil {
+		return err
 	}
 	state.CopyStarted, state.RunID = true, frozen.RunID
-	if err = state.stage(stageCopying); err != nil {
-		return nil, err
+	return state.stage(stageCopying)
+}
+
+// A separate exit status tells the host it can render this attempt's report
+// even though verification stopped startup.
+type verificationWithReport struct{ error }
+
+func (e verificationWithReport) Unwrap() error { return e.error }
+
+func saveVerification(dir string, result migrate.Report, verifyErr error) error {
+	if verifyErr != nil && result.Counts == nil {
+		return verifyErr
 	}
-	c := t.applyConfig(s)
-	if err = migrate.Apply(ctx, c, frozen, source, t.db, t.client); err != nil {
-		return nil, err
+	if verifyErr != nil {
+		result.Complete = false
 	}
-	if err = state.stage(stageVerifying); err != nil {
-		return nil, err
+	if err := writePrivateJSON(filepath.Join(dir, "automatic-result.json"), result); err != nil {
+		return errors.Join(verifyErr, err)
 	}
-	result, err := migrate.Verify(ctx, c, frozen, source, t.db, t.client)
-	if err != nil {
-		return nil, err
+	if verifyErr != nil {
+		return verificationWithReport{verifyErr}
 	}
-	if err = writePrivateJSON(filepath.Join(journalDir(s), "automatic-result.json"), result); err != nil {
-		return nil, err
-	}
-	if err = state.stage(stageVerified); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return nil
 }

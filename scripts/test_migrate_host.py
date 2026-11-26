@@ -65,7 +65,12 @@ elif args[0]=='run':
    if fields.get('dst')==dest:return pathlib.Path(fields['src'])
   return None
  work=mounted('/work');target=mounted('/install')
- if 'mount-sources' in args:
+ if 'begin-step' in args:
+  step=int(args[args.index('--step')+1])
+  name={1:'Checking the old installation',3:'Creating the new library',6:'Verifying',7:'Starting'}[step]
+  (work/'progress.json').write_text(json.dumps({'stepIndex':step,'stepName':name,'updatedAt':'2000-01-01T00:00:00Z'}))
+  print(f'Step {step}/7: {name}',file=sys.stderr);print(f'[{step}/7] {name}')
+ elif 'mount-sources' in args:
   (work/'inspection-plan.json').write_text('{}');(work/'inspection-mounts.env').write_text('')
  elif 'canonical-mounts' in args:print('{}')
  elif 'discover' in args:
@@ -101,12 +106,18 @@ elif args[0]=='run':
   if config.get('catalog_fail'):print('insufficient free space: required 9 available 1',file=sys.stderr);sys.exit(6)
   (work/'journal').mkdir(exist_ok=True);(work/'journal/plan.json').write_text('{}');(work/'not-migrated.jsonl').write_text('')
  elif 'auto' in args:
+  if config.get('mismatch'):
+   (work/'journal/automatic-result.json').write_text('{"complete":false}')
+   sys.exit(2)
   if config.get('auto_conflict'):sys.exit(9)
   if config.get('auto_fail'):print('injected verification blocker',file=sys.stderr);sys.exit(7)
   (work/'journal').mkdir(exist_ok=True);(work/'journal/automatic-result.json').write_text('{"complete":true}')
  elif 'compare-storage' in args:
-  (work/'storage-changes.json').write_text('{}');print('Tag Files migration: warning: old storage entry changed outside .minio.sys: bucket/file',file=sys.stderr)
- elif 'finalize' in args:(work/'verified.json').write_text('{"complete":true}')
+  (work/'storage-changes.json').write_text('{}');print('Tag Files migration: warning: old storage entry changed outside .minio.sys: bucket/file',file=sys.stderr);print('1')
+ elif 'failed-report' in args:(work/'report.txt').write_text('Tags  4  0  3  MISMATCH\n')
+ elif 'finalize' in args:
+  (work/'report.txt').write_text('Migration count report\n')
+  (work/'verified.json').write_text('{"complete":true}')
  elif 'completed' in args:
   if not (work/'verified.json').is_file():sys.exit(1)
  elif 'verify-source' in args or 'wait-source' in args:pass
@@ -184,6 +195,10 @@ class MigrationHostTests(unittest.TestCase):
         stop_storage = index(calls, lambda c: c[0] == 'compose' and 'stop' in c)
         finalize = index(calls, run_of('finalize'))
         app = index(calls, lambda c: c[0] == 'compose' and 'up' in c and c[-1] == 'app')
+        for call in (calls[catalog], calls[auto]):
+            self.assertIn('TAG_FILES_MIGRATION_TTY=0', call)
+            self.assertIn('TAG_FILES_MIGRATION_STATE_PATH=' + str(self.work), call)
+        self.assertIn('1', calls[finalize])
         order = [prepare, create, minio, wait, catalog, setup, configure, storage, connect, auto,
                  stop_minio, remove, compare, stop_storage, finalize, app]
         self.assertEqual(order, sorted(order))
@@ -242,6 +257,14 @@ class MigrationHostTests(unittest.TestCase):
         self.assertNotIn('rollback backup', r.stdout)
         self.assertIn('warning: old storage entry changed', r.stderr)
         self.assertFalse(any('down' in c or 'prune' in c for c in calls))
+
+    def test_count_mismatch_prints_report_and_leaves_app_stopped(self):
+        r = self.run_script(config={'mismatch': True})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn((self.work / 'report.txt').read_text(), r.stdout)
+        self.assertIn('MISMATCH', r.stdout)
+        self.assertFalse((self.work / 'verified.json').exists())
+        self.assertFalse(any(c[0] == 'compose' and 'up' in c and 'app' in c for c in self.calls()))
 
     def test_failed_auto_keeps_app_stopped_and_retry_uses_same_state(self):
         r = self.run_script(config={'auto_fail': True})
@@ -403,6 +426,8 @@ class MigrationHostTests(unittest.TestCase):
     def test_failed_discovery_is_retriable_after_source_is_stopped(self):
         r = self.run_script(config={'discover_fail': True})
         self.assertNotEqual(r.returncode, 0)
+        self.assertIn('Step 1/7: Checking the old installation', r.stderr)
+        self.assertIn('[1/7] Checking the old installation stopped', r.stderr)
         self.log.unlink()
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stderr)

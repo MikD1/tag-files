@@ -194,6 +194,7 @@ type ItemResult struct {
 // count the unique migrated source objects; ObjectsVerified and BytesVerified
 // count target objects, one per migrated item file.
 type Report struct {
+	Counts            *CountReport     `json:"counts,omitempty"`
 	Items             []ItemResult     `json:"items"`
 	SourceObjectCount int              `json:"sourceObjectCount"`
 	SourceBytes       int64            `json:"sourceBytes"`

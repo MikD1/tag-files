@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/mikd1/tag-files/app/internal/objectstore"
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 type multipartDestination interface {
@@ -168,6 +169,7 @@ func copyMultipart(ctx context.Context, c ApplyConfig, j *journal, p mapping, s 
 	}
 	cursor := &sourceCursor{ctx: ctx, source: s, object: p.Source}
 	defer cursor.Close()
+	meter := progress.For(ctx, progress.Copy)
 	var parts []objectstore.Part
 	for offset, number := int64(0), 1; offset < p.Size; offset, number = offset+partSize, number+1 {
 		n := partSize
@@ -217,6 +219,11 @@ func copyMultipart(ctx context.Context, c ApplyConfig, j *journal, p mapping, s 
 		}
 		if _, e = j.db.ExecContext(ctx, `UPDATE parts SET etag=? WHERE object_id=? AND number=?`, part.ETag, p.ID, number); e != nil {
 			return none, e
+		}
+		if !exists {
+			meter.Add(0, n)
+		} else if _, credited := credit.parts[number]; !credited {
+			meter.Restore(0, n)
 		}
 		parts = append(parts, part)
 	}

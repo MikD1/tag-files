@@ -166,6 +166,9 @@ if ! mkdir "$lock" 2>/dev/null; then
 fi
 printf '%s\n' "$$" > "$lock/pid"
 OPERATION_ID= SOURCE_APP_ID= SOURCE_STORAGE_ID= migration_network=
+host_step_pid= host_step_label=
+tty_mode=0
+if [ -t 2 ]; then tty_mode=1; fi
 storage_started=no network_owned=no watchdog_pid= watchdog_started=no watchdog_reported=no
 compose() { docker compose --project-directory "$target" --env-file "$target/.env" -f "$target/compose.yml" -p "$project" "$@"; }
 stop_owned() {
@@ -242,9 +245,61 @@ report_watchdog() {
 check_watchdog() {
     if watchdog_tripped; then report_watchdog; exit 1; fi
 }
+# The host phases have no file total. Keep their snapshot live even while a
+# foreground Docker command waits. Only one process owns progress.json at a time.
+write_host_progress() {
+    stamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || return 1
+    next=$(mktemp "$work/.host-progress.XXXXXX") || return 1
+    if sed 's/\("updatedAt"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1'"$stamp"'"/' "$work/progress.json" > "$next" &&
+        [ ! -d "$work/progress.json" ] && mv -f "$next" "$work/progress.json"; then return 0; fi
+    rm -f "$next"
+    return 1
+}
+start_host_progress() {
+    (
+        trap - 0 HUP INT TERM
+        trap 'exit 0' TERM
+        elapsed=0
+        while kill -0 "$$" 2>/dev/null; do
+            sleep 2 </dev/null >/dev/null 2>&1 &
+            wait "$!" || exit
+            elapsed=$((elapsed + 2))
+            if [ $((elapsed % 10)) -eq 0 ]; then write_host_progress || exit 1; fi
+            if [ "$tty_mode" = 1 ]; then
+                printf '\r\033[2K%s' "$host_step_label" >&2
+            elif [ $((elapsed % 60)) -eq 0 ]; then
+                printf '%s\n' "$host_step_label" >&2
+            fi
+        done
+    ) &
+    host_step_pid=$!
+}
+begin_host_step() {
+    host_step_label=$(helper begin-step --step "$1") || fail 'cannot begin migration step'
+    start_host_progress
+}
+stop_host_progress() {
+    if [ -n "$host_step_pid" ]; then
+        kill "$host_step_pid" 2>/dev/null || :
+        wait "$host_step_pid" 2>/dev/null || :
+        host_step_pid=
+    fi
+}
+finish_host_step() {
+    stop_host_progress
+    write_host_progress || fail 'cannot save migration progress'
+    if [ "$tty_mode" = 1 ]; then printf '\r\033[2K' >&2; fi
+    printf '%s complete\n' "$host_step_label" >&2
+    host_step_label=
+}
 cleanup() {
     status=$?
     trap - 0 HUP INT TERM
+    if [ -n "$host_step_label" ]; then
+        stop_host_progress
+        write_host_progress || :
+        printf '\n%s stopped\n' "$host_step_label" >&2
+    fi
     stop_watchdog
     minio_left=no
     stop_until_stopped "$project-source-minio" 60 || minio_left=yes
@@ -303,6 +358,11 @@ helper() {
         --mount "type=bind,src=$source,dst=/deployment,readonly" \
         "$migration_id" "$@" --state /work
 }
+if [ -f "$work/verified.json" ]; then
+    begin_host_step 6
+else
+    begin_host_step 1
+fi
 inspect_all
 helper discover --source-directory "$source" --target-directory "$target" \
     --version "$version" --app-image "$app_id" --storage-image "$storage_id" \
@@ -363,7 +423,11 @@ ready_message() {
 }
 if [ -f "$work/verified.json" ]; then
     target_helper completed || fail 'completed migration receipt or target configuration changed'
+    finish_host_step
+    begin_host_step 7
     compose up -d --pull never --no-recreate --wait --wait-timeout 180 || fail 'verified deployment startup failed'
+    finish_host_step
+    cat "$work/report.txt"
     ready_message
     exit 0
 fi
@@ -438,9 +502,11 @@ check_watchdog
 inspect_all
 native_helper verify-source || fail 'source changed after the temporary MinIO started'
 check_watchdog
+finish_host_step
 # The catalog step reads no object bytes and needs no target. Blocking source
 # issues or insufficient free space stop the run before the target is written.
 docker run --rm --name "$project-migrate-run" --sig-proxy=true \
+    -e "TAG_FILES_MIGRATION_TTY=$tty_mode" -e "TAG_FILES_MIGRATION_STATE_PATH=$work" \
     --label "tag-files.migration.operation=$OPERATION_ID" \
     --network "$migration_network" --user 0:0 \
     --mount "type=$DB_MOUNT_KIND,src=$DB_MOUNT_SOURCE,dst=/source,readonly" \
@@ -449,6 +515,7 @@ docker run --rm --name "$project-migrate-run" --sig-proxy=true \
     "$migration_id" catalog -config /work/config.json \
     || { check_watchdog; fail "catalog check stopped the migration; the target was not changed. Inspect the reports in $work/journal (/work/journal in the messages above), then rerun the same command"; }
 check_watchdog
+begin_host_step 3
 inspect_all
 native_helper verify-source || fail 'source changed while reading the catalog'
 check_watchdog
@@ -485,7 +552,9 @@ check_watchdog
 inspect_all
 native_helper verify-source || fail 'source changed before copying'
 check_watchdog
+finish_host_step
 docker run --rm --name "$project-migrate-run" --sig-proxy=true \
+    -e "TAG_FILES_MIGRATION_TTY=$tty_mode" -e "TAG_FILES_MIGRATION_STATE_PATH=$work" \
     --label "tag-files.migration.operation=$OPERATION_ID" \
     --network "${project}_library" --user 0:0 \
     --mount "type=$DB_MOUNT_KIND,src=$DB_MOUNT_SOURCE,dst=/source,readonly" \
@@ -494,8 +563,20 @@ docker run --rm --name "$project-migrate-run" --sig-proxy=true \
     --mount "type=bind,src=$work/source-secrets,dst=/source-secrets,readonly" \
     --mount "type=bind,src=$work/target-secrets,dst=/target-secrets,readonly" \
     "$migration_id" auto -config /work/config.json \
-    || { check_watchdog; fail 'migration stopped; inspect retained reports, then rerun the same command to continue'; }
+    || {
+        auto_status=$?
+        check_watchdog
+        if [ "$auto_status" -eq 2 ]; then
+            helper failed-report || fail 'could not render the failed verification report'
+            cat "$work/report.txt"
+        fi
+        fail 'migration stopped; inspect retained reports, then rerun the same command to continue'
+    }
 check_watchdog
+# Object verification has finished. Preserve its totals while checking the
+# stopped source, comparing the native storage tree and finalizing ownership.
+host_step_label='[6/7] Checking source and target files'
+start_host_progress
 inspect_all
 native_helper verify-source || fail 'source changed during migration'
 check_watchdog
@@ -504,12 +585,16 @@ stop_watchdog
 check_watchdog
 remove_network || printf 'Tag Files migration: warning: cannot remove the temporary network %s\n' "$migration_network" >&2
 # Warnings only: migrated objects are protected by their recorded hashes.
-native_helper compare-storage || fail 'cannot compare the old storage files with their snapshot'
+storage_changes=$(native_helper compare-storage) || fail 'cannot compare the old storage files with their snapshot'
 compose stop -t 120 storage || fail 'cannot stop storage before final ownership checks'
 storage_started=no
 inspect_all
 native_helper verify-source || fail 'source or stopped target changed before finalization'
-target_helper finalize || fail 'complete verification and final ownership checks failed'
+target_helper finalize --storage-changes "$storage_changes" || fail 'complete verification and final ownership checks failed'
+finish_host_step
+begin_host_step 7
 compose up -d --pull never --wait --wait-timeout 180 storage || fail 'verified storage startup failed'
 compose up -d --pull never --wait --wait-timeout 180 app || fail 'verified application startup failed; retry the same command'
+finish_host_step
+cat "$work/report.txt"
 ready_message

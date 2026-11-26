@@ -457,12 +457,44 @@ func TestTargetConfigurationRequiresPreparedInstallationAndRetainsGeneratedConfi
 		t.Fatal("finalized without complete verification")
 	}
 	os.Mkdir(filepath.Join(o.State, "journal"), 0700)
-	os.WriteFile(filepath.Join(o.State, "journal", "automatic-result.json"), []byte(`{"complete":true}`), 0600)
+	resultPath := filepath.Join(o.State, "journal", "automatic-result.json")
+	reportPath := filepath.Join(o.State, "report.txt")
+	write := func(b string) {
+		t.Helper()
+		if err := os.WriteFile(resultPath, []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"complete":false,"counts":{"rows":[{"name":"Tags","old":1,"new":0,"status":"MISMATCH"}]}}`)
+	if e := failedReport(o); e != nil {
+		t.Fatal(e)
+	}
+	if b, err := os.ReadFile(reportPath); err != nil || !strings.Contains(string(b), "MISMATCH") {
+		t.Fatalf("missing mismatch report: %s, %v", b, err)
+	}
+	if e := finalize(o); e == nil {
+		t.Fatal("finalized a failed verification")
+	}
+	if _, err := os.Stat(filepath.Join(o.State, "verified.json")); !os.IsNotExist(err) {
+		t.Fatal("issued receipt after mismatch", err)
+	}
+	write(`{"complete":true,"counts":{"rows":[{"name":"Tags","old":1,"new":1,"status":"OK"}]}}`)
+	o.StorageChanges = 3
 	if e := finalize(o); e != nil {
 		t.Fatal(e)
 	}
+	report, err := os.ReadFile(reportPath)
+	if err != nil || !strings.Contains(string(report), "3 old storage entries") {
+		t.Fatalf("missing native storage warning: %s, %v", report, err)
+	}
+	if err := os.Remove(reportPath); err != nil {
+		t.Fatal(err)
+	}
 	if e := completed(o); e != nil {
 		t.Fatal(e)
+	}
+	if replay, err := os.ReadFile(reportPath); err != nil || string(replay) != string(report) {
+		t.Fatalf("completed replay report changed: %s, %v", replay, err)
 	}
 	os.WriteFile(filepath.Join(o.Target, ".env"), []byte("changed"), 0600)
 	if e := configureTarget(o); e == nil {

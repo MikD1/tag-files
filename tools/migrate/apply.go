@@ -21,6 +21,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 	"github.com/mikd1/tag-files/app/internal/search"
 	"github.com/mikd1/tag-files/app/internal/store"
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 type mapping struct {
@@ -381,6 +382,8 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 		}
 		remaining += p.Size
 	}
+	meter := progress.For(ctx, progress.Copy)
+	meter.SetTotal(int64(len(plans)), remaining)
 	if c.Budget.ReserveBytes == 0 {
 		c.Budget.ReserveBytes = 10000000000
 		if remaining/10 > c.Budget.ReserveBytes {
@@ -410,6 +413,7 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 			}
 			partial[p.ID] = credit
 			remaining -= credit.bytes
+			meter.Restore(0, credit.bytes)
 			if missingProof == "" {
 				missingProof = credit.missingProof
 			}
@@ -422,6 +426,7 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 			return e
 		}
 		existing[p.ID] = true
+		meter.Restore(1, p.Size)
 		remaining -= p.Size
 		pending--
 	}
@@ -463,6 +468,7 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 			return e
 		}
 		var verified objectstore.Verified
+		var copiedMultipart bool
 		info, headErr := d.Head(ctx, p.Key)
 		switch {
 		case headErr == nil:
@@ -477,6 +483,7 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 					buffer = make([]byte, partSize)
 				}
 				// Complete reads the whole object back; that is its check.
+				copiedMultipart = true
 				verified, e = copyMultipart(ctx, c, j, p, s, d, partial[p.ID], buffer, func() error {
 					// All source parts now exist. Preserve the full working,
 					// metadata and reserve budget while Complete is in flight.
@@ -502,6 +509,12 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 		if e != nil {
 			_, recordErr := j.db.ExecContext(context.WithoutCancel(ctx), `UPDATE objects SET state='error',last_error=?,updated_at=? WHERE id=?`, e.Error(), now(), p.ID)
 			return errors.Join(e, recordErr)
+		}
+		if copiedMultipart {
+			// Each part already contributed its bytes as it was acknowledged.
+			meter.Add(1, 0)
+		} else {
+			meter.Add(1, p.Size-partial[p.ID].bytes)
 		}
 		remaining -= p.Size - partial[p.ID].bytes
 		pending--

@@ -33,7 +33,8 @@ place and copies only the files that migrated items use, so the disk holding
    docker compose stop
    ```
 
-4. Return to the directory containing the downloaded files and run:
+4. Return to the directory containing the downloaded files. For a long run
+   over SSH, start `tmux` or `screen` first. Run:
 
    ```sh
    sh migrate.sh
@@ -56,6 +57,46 @@ project is `tag-files-<first 12 hex digits of SHA-256 of TARGET_DIR>` unless
 
 `sh migrate.sh --help` lists the options: environment file, `--port`,
 `--project`, `--version`, `--skip-pull`, image overrides and `--migration-image`.
+
+## Progress and verification report
+
+The script shows seven steps. It checks the old installation, reads the
+catalog, creates the new library, hashes the source media, copies the media,
+verifies the result and starts the new application.
+
+The catalog step prints a plan before creating the target. It counts old items,
+items to migrate (including those without media), excluded items, tags,
+item–tag links, collections and categories. It also shows files and bytes to
+copy, objects left behind by group, required and available space, source issues
+and warnings. Blocking issues need an [explicit decision](#source-issues).
+
+While hashing, copying and verifying, the progress line shows files and bytes
+done and total, percentage, speed and estimated time left. Hashing counts each
+source object once. Copying and verification count one file per item reference.
+Verification speed measures the total size of objects checked by HEAD per second.
+The estimate appears after about 30 seconds and uses the last minute of the
+current run. A terminal refreshes about every two seconds. Redirected output
+gets one line per minute and a final line for each step. The script replaces
+`progress.json` atomically about every ten seconds and at step boundaries.
+To check progress from a second terminal, substitute your target path below.
+
+```sh
+cat "/srv/tag-files-new.migration/progress.json"
+```
+
+The final table is printed and saved in `TARGET_DIR.migration/report.txt`.
+Each row compares **Old**, **Not migrated (reason)** and **New**. An `OK` row
+balances after subtracting accepted exclusions (`archive_only`), files missing
+in old storage, or broken references cleared by decision (`clear_reference`).
+Byte totals cover files whose old size is known. Two items sharing a file count
+its size twice. The report also lists legacy processing records, groups of
+objects left behind and source-change warnings.
+
+A `MISMATCH` shows an unexplained difference. Verification fails and the script
+keeps the new app stopped. Compare the affected row with
+`journal/automatic-result.json` and `journal/source-issues.json` in the state
+directory. The object-by-object list of files left behind is
+`not-migrated.jsonl`.
 
 ## Free space
 
@@ -151,10 +192,12 @@ for FFprobe. It contains:
 - copies of source and target credentials (`source-secrets/`,
   `target-secrets/`, `source-minio.env`).
 
+After an SSH disconnect, reattach to the tmux or screen session if it is still running.
 After an interruption, keep the old installation stopped and rerun
 `sh migrate.sh` with the same release, files, paths, `--port` and `--project`.
-The hash pass and the copy resume from their checkpoints; objects already
-verified in the new storage are checked by HEAD and not uploaded again.
+The progress counters include work recovered from the hash and copy checkpoints.
+The script rechecks objects already verified in the new storage by HEAD and
+resumes uploading the remaining data.
 
 - A changed legacy database refuses.
 - A migrated object that changes before copying starts makes the run rebuild the
@@ -167,8 +210,8 @@ verified in the new storage are checked by HEAD and not uploaded again.
 - Changed operation settings, recreated source containers or unrelated target
   data refuse.
 
-After a successful run, a rerun checks the completion receipt and starts the
-target.
+After a successful run, a rerun shows the verification and startup steps, checks
+the completion receipt, starts the target and prints the saved count report.
 
 A `TARGET_DIR.migration` from an older release, with `rollback/`,
 `source-minio/` or `archive/`, or a `state.json` without the current format
