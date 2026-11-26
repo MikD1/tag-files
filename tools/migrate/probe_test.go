@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestAutomaticArchiveProbeChecksEveryLegacyImageAndVideo(t *testing.T) {
+func TestHashPassProbesEveryValidImageAndVideo(t *testing.T) {
 	ffprobe, e := exec.LookPath("ffprobe")
 	if e != nil {
 		t.Skip("ffprobe unavailable")
@@ -37,36 +37,46 @@ func TestAutomaticArchiveProbeChecksEveryLegacyImageAndVideo(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for idx, o := range s.objects {
-		var b []byte
-		switch o.Key {
-		case "image.jpg":
-			b = pngBytes.Bytes()
-		case "video.mp4":
-			b = videoBytes
-		}
-		if b != nil {
-			s.objects[idx].Size = int64(len(b))
-			s.data[o.Identity()] = b
-		}
-	}
-	dir := filepath.Join(t.TempDir(), "archive")
-	if _, e = Scan(ctx, ScanConfig{Database: p, Archive: dir, SnapshotID: "probe", RollbackReference: "cold", RollbackVerified: true}, s); e != nil {
-		t.Fatal(e)
-	}
-	report, e := Probe(ctx, dir, ffprobe)
+	s.setData("image.jpg", pngBytes.Bytes())
+	s.setData("video.mp4", videoBytes)
+	f := catalogFixture(t, p, s, "probe")
+	m, report, e := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: ffprobe}, f.catalogManifest, s)
 	if e != nil || !report.Complete || len(report.Results) != 2 {
 		t.Fatal(report, e)
 	}
+	if e = ValidateProbe(m, report, nil); e != nil {
+		t.Fatal(e)
+	}
+	if entries, _ := os.ReadDir(f.dir); len(entries) != 4 {
+		t.Fatalf("probe temporary file was not removed: %v", entries)
+	}
 }
-func TestArchiveProbeReportsCorruptBytesWithoutDiscardingThem(t *testing.T) {
-	m, _, dir := scanned(t)
-	_ = m
-	report, e := Probe(ctx, dir, "ffprobe")
-	if e == nil || report.Complete || len(report.Results) != 2 {
+func TestHashPassProbeReportsCorruptBytesWithoutChangingSource(t *testing.T) {
+	if _, e := exec.LookPath("ffprobe"); e != nil {
+		t.Skip("ffprobe unavailable")
+	}
+	s := fixtureSource()
+	before := map[string]string{}
+	for id, b := range s.data {
+		before[id] = string(b)
+	}
+	f := catalogFixture(t, legacyFixture(t), s, "corrupt-probe")
+	m, report, e := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: "ffprobe"}, f.catalogManifest, s)
+	if e != nil || report.Complete || len(report.Results) != 2 {
 		t.Fatal(report, e)
 	}
-	if _, e = LoadArchive(ctx, dir); e != nil {
-		t.Fatal("probe changed original archive", e)
+	if e = ValidateProbe(m, report, nil); e == nil {
+		t.Fatal("unopenable media passed the probe gate")
+	}
+	for id, b := range s.data {
+		if before[id] != string(b) {
+			t.Fatal("probe changed source bytes")
+		}
+	}
+	// A failed probe is not reused: a rerun reads and probes only the two
+	// unopenable objects again, never the other checkpointed objects.
+	reads := s.reads
+	if _, again, e := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: "ffprobe"}, f.catalogManifest, s); e != nil || again.Complete || s.reads != reads+2 {
+		t.Fatalf("rerun reads %d -> %d, want only the 2 failed probes again: %v", reads, s.reads, e)
 	}
 }

@@ -19,7 +19,9 @@ graph TB
 and migrate.sh`" .-> Github
   Owner -. "`[...]`" .-> TagFiles
   TagFiles -. "`pulls images`" .-> Github
-  TagFiles -. "`reads metadata and objects`" .-> Legacy
+  TagFiles -. "`starts the legacy MinIO on
+the original storage and
+reads metadata and objects`" .-> Legacy
   classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
   class TagFiles primary
   classDef gray fill:#737373,stroke:#525252,color:#fafafa
@@ -64,7 +66,9 @@ pairs the library; queries capacity`" .-> TagFiles.Storage
   TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Media
   TagFiles.Installer -. "`runs before an update`" .-> TagFiles.BackupTool
   TagFiles.Installer -. "`pulls images`" .-> Github
-  TagFiles.MigrateTool -. "`reads metadata and objects`" .-> Legacy
+  TagFiles.MigrateTool -. "`starts the legacy MinIO on
+the original storage and
+reads metadata and objects`" .-> Legacy
   classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
   class TagFiles.Spa,TagFiles.Installer,TagFiles.MigrateTool,TagFiles.App,TagFiles.BackupTool,TagFiles.Scratch,TagFiles.Storage,TagFiles.Db,TagFiles.Media primary
   classDef gray fill:#737373,stroke:#525252,color:#fafafa

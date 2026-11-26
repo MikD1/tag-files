@@ -48,18 +48,9 @@ func partialBudgetFixture(t *testing.T, lostACK, checksums bool) (*Manifest, *fa
 	t.Helper()
 	p := legacyFixture(t)
 	source := fixtureSource()
-	large := bytes.Repeat([]byte("abcdef"), 1<<20) // 6 MiB, exactly two parts.
-	for index, object := range source.objects {
-		if object.Key == "video.mp4" {
-			source.objects[index].Size = int64(len(large))
-			source.data[object.Identity()] = large
-		}
-	}
-	archive := filepath.Join(t.TempDir(), "archive")
-	m, err := Scan(ctx, ScanConfig{Database: p, Archive: archive, SnapshotID: "partial-capacity", RollbackReference: "cold fixture", RollbackVerified: true}, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source.setData("video.mp4", bytes.Repeat([]byte("abcdef"), 1<<20)) // 6 MiB, exactly two parts.
+	f := frozenFixture(t, p, source, "partial-capacity", 5<<20)
+	m := f.m
 	target, err := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +65,7 @@ func partialBudgetFixture(t *testing.T, lostACK, checksums bool) (*Manifest, *fa
 	for _, plan := range makePlans(m, library) {
 		planned += plan.Size
 	}
-	c := ApplyConfig{Archive: archive, Journal: filepath.Join(t.TempDir(), "journal.sqlite"), TargetID: "partial-capacity", PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{WritePeakBytes: 10, MetadataBytes: 10, ReserveBytes: 10}, Capacity: func(context.Context) (int64, int64, error) {
+	c := ApplyConfig{Journal: f.journal, TargetID: "partial-capacity", PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{WritePeakBytes: 10, MetadataBytes: 10, ReserveBytes: 10}, Capacity: func(context.Context) (int64, int64, error) {
 		var used int64
 		for _, body := range d.data {
 			used += int64(len(body))
@@ -112,11 +103,22 @@ func TestPartialMultipartResumeBudgetCreditsOnlyProvenStoredParts(t *testing.T) 
 		t.Run(test.name, func(t *testing.T) {
 			m, source, target, d, c := partialBudgetFixture(t, test.lostACK, test.checksums)
 			interruptPartial(t, m, source, target, d, c)
+			video := ""
+			for _, o := range m.Objects {
+				if o.Key == "video.mp4" {
+					video = o.Identity()
+				}
+			}
+			source.readBytes = map[string]int64{}
 			if err := Apply(ctx, c, m, source, target, d); err != nil {
 				t.Fatalf("stored partial bytes were charged again: %v", err)
 			}
 			if d.partCalls != 2 {
 				t.Fatalf("immutable stored parts were resent: %d", d.partCalls)
+			}
+			// Credit comes from the recorded part hashes, not from the source.
+			if source.readBytes[video] != 0 {
+				t.Fatalf("credited parts were read from the source again: %d bytes", source.readBytes[video])
 			}
 			if report, err := Verify(ctx, c, m, source, target, d); err != nil || !report.Complete {
 				t.Fatalf("partial resume verification: %+v %v", report, err)

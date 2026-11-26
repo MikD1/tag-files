@@ -19,7 +19,8 @@ func TestAutomaticBudgetCountsIndependentCopiesOfSharedPrimary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Plan.TargetBytes != 207 || e.Plan.SourceBytes != 107 || e.Plan.Objects != 3 || e.Plan.LargestObjectBytes != 100 || e.Plan.SharedCopyBytes != 100 {
+	// The orphan in another bucket is not migrated and costs no target space.
+	if e.Plan.TargetBytes != 200 || e.Plan.SourceBytes != 100 || e.Plan.Objects != 2 || e.Plan.LargestObjectBytes != 100 || e.Plan.SharedCopyBytes != 100 {
 		t.Fatalf("lost independently owned bytes: %+v", e.Plan)
 	}
 	if e.Budget.WritePeakBytes < 200 || e.Budget.MetadataBytes <= 8192 || e.Budget.ReserveBytes < 10000000000 || e.Metadata.AllocatedBytes != 8192 {
@@ -53,7 +54,7 @@ func TestExplicitMissingMediaDecisionAllowsOnlyAbsentProbePrimary(t *testing.T) 
 }
 
 func TestProbeGateRefusesPartialInspectionEvenAfterEarlierSuccess(t *testing.T) {
-	m := &Manifest{RunID: "run", Model: Model{Items: []Item{{ID: 1, Kind: "Image"}, {ID: 2, Kind: "Video"}}}}
+	m := &Manifest{RunID: "run", Model: Model{Items: []Item{{ID: 1, Kind: "Image", Valid: true}, {ID: 2, Kind: "Video", Valid: true}, {ID: 3, Kind: "Video"}}}}
 	r := ProbeReport{RunID: "run", Results: []ProbeResult{{ItemID: 1, Openable: true}}}
 	if err := ValidateProbe(m, r, nil); err == nil {
 		t.Fatal("partial probe report permitted uninspected media")
@@ -62,9 +63,13 @@ func TestProbeGateRefusesPartialInspectionEvenAfterEarlierSuccess(t *testing.T) 
 	if err := ValidateProbe(m, r, nil); err != nil {
 		t.Fatal(err)
 	}
+	// Invalid rows are not migrated and are never inspected.
+	if err := ValidateProbe(m, ProbeReport{RunID: "run", Results: append(r.Results, ProbeResult{ItemID: 3, Error: "x"})}, nil); err == nil {
+		t.Fatal("a result for a not-migrated row was accepted")
+	}
 	r.RunID = "different"
 	if err := ValidateProbe(m, r, nil); err == nil {
-		t.Fatal("a different archive's probe was accepted")
+		t.Fatal("a different run's probe was accepted")
 	}
 }
 

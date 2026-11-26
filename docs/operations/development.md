@@ -53,7 +53,7 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | `scripts/check-large-upload` | 20 GiB upload (50-minute timeout) |
 | `scripts/check-browser-large`, `scripts/check-browser-performance` | Large and performance browser runs; require `TAG_FILES_BROWSER_APP_IMAGE`, `TAG_FILES_BROWSER_STORAGE_IMAGE` |
 | `scripts/check-performance` | Performance checks |
-| `scripts/check-migration-large` | Large migration run |
+| `scripts/check-migration-large` | Large interrupted and resumed migration run; target image `TAG_FILES_MIGRATE_STORAGE_IMAGE` (default `tag-files-storage:local-check`); needs `chrislusf/seaweedfs:4.53` already pulled |
 | `tools/backup/check-drill` | Isolated backup/restore integration suite |
 
 CI also runs the Docker integration suites `TAG_FILES_DEPLOYMENT_INTEGRATION=1`
@@ -65,7 +65,13 @@ and may retain ignored failure reports.
 ## Migration rehearsal
 
 After building the local app and storage images, rehearse the complete migration
-and native rollback on disposable SQLite/MinIO data:
+on disposable SQLite/MinIO data. The rehearsal checks that the old database and
+storage files outside `.minio.sys` stay byte-identical and keep their owners,
+that unused files stay behind and are listed in `not-migrated.jsonl`, that the
+migration state holds no media copy, and that the old installation starts again
+afterwards. It also covers interruptions in the hash pass and the copy, the
+watchdog, explicit source issue decisions, old-format state and insufficient
+free space:
 
 ```sh
 docker build --build-arg APP_IMAGE=tag-files-app:local \
@@ -78,6 +84,7 @@ TAG_FILES_MIGRATION_INTEGRATION=1 \
 
 The test builds its pinned upstream MinIO fixture if needed. It uses a temporary
 directory beside the checkout; set `TAG_FILES_MIGRATION_TEST_ROOT` to choose
-another host-backed disk with enough capacity. `TAG_FILES_MIGRATION_APP_IMAGE`,
+another disk with enough capacity. Owner checks need a disk that shows real
+file owners, not a shared folder that maps them. `TAG_FILES_MIGRATION_APP_IMAGE`,
 `TAG_FILES_MIGRATION_IMAGE` and `TAG_FILES_MIGRATION_MINIO_IMAGE` override the
 images; `TAG_FILES_MIGRATION_KEEP_FAILURES` keeps failed runs.

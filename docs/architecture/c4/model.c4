@@ -83,7 +83,7 @@ model {
       technology 'Go, Python host script'
     }
 
-    migrateTool = container 'Migration tool' 'Offline, resumable copy of a legacy library into a new installation with verification and rollback data' {
+    migrateTool = container 'Migration tool' 'Offline, resumable copy of a legacy library into a new installation; reads the stopped legacy storage in place, keeps the old installation as the rollback point and verifies the result' {
       technology 'Go, POSIX sh'
     }
   }
@@ -105,8 +105,8 @@ model {
   tagFiles.backupTool -> tagFiles.media 'archives and restores' {
     technology 'files'
   }
-  tagFiles.migrateTool -> legacy 'reads metadata and objects' {
-    technology 'SQLite, S3'
+  tagFiles.migrateTool -> legacy 'starts the legacy MinIO on the original storage and reads metadata and objects' {
+    technology 'SQLite, S3, Docker'
   }
   tagFiles.migrateTool -> tagFiles.db 'writes migrated metadata' {
     technology 'SQL'

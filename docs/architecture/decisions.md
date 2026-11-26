@@ -2,6 +2,9 @@
 
 Newest first. Only decisions that are costly to reverse or would surprise a newcomer. Replaced decisions are marked "Superseded", not deleted.
 
+## 2026-11-26: The migration reads the legacy MinIO in place
+In the context of migrating legacy libraries of hundreds of GB, facing a migration that kept a rollback copy, a working MinIO copy and a source archive beside the new library (five times the library size in free space), we decided to start the installed legacy MinIO image on the original storage with the old container's user, command and settings, copy only the files migrated items use straight into the new storage, and keep no media copy or source archive, to need about the migrated size plus a reserve and read each file at most twice, accepting that MinIO writes its own service files under `.minio.sys` in the original storage, that the stopped old installation is the only rollback point and must not be started during the migration, and that files not migrated stay only there.
+
 ## 2026-11-16: Library data lives in user-owned host directories
 In the context of a single-user library on the owner's machine, facing Docker volumes that hide the library from the host and make its size, location and backup unclear, we decided to bind-mount `data/metadata`, `data/media` and `scratch` from the deployment directory and run both services as the host owner's recorded UID/GID, to achieve visible, user-owned files that can be placed on any disk, accepting that the installer must create these directories in advance (Compose never creates them) and that native storage files must still be treated as application-managed.
 

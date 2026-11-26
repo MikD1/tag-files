@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 type mount struct {
@@ -65,14 +66,74 @@ type fileRecord struct {
 	Mode      uint32
 	Directory bool `json:",omitempty"`
 }
-type backupManifest struct {
-	Format                      int
-	OperationID                 string
-	Source, Storage, Deployment []fileRecord
-	Evidence                    []fileRecord
+
+// legacyManifest describes the small rollback copy in legacy-files/: the legacy
+// database directory without the storage subtree, the deployment files and the
+// effective container metadata. Media is never copied.
+type legacyManifest struct {
+	Format             int
+	OperationID        string
+	Source, Deployment []fileRecord
+	Evidence           []fileRecord
 }
 
-var exactImage = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+// statRecord is one entry of the storage stat snapshot. It is built from
+// metadata only; file contents are never read.
+type statRecord struct {
+	Path      string `json:"path"`
+	Size      int64  `json:"size"`
+	MtimeNs   int64  `json:"mtimeNs"`
+	Mode      uint32 `json:"mode"`
+	Directory bool   `json:"directory"`
+}
+type storageStat struct {
+	Format      int          `json:"format"`
+	OperationID string       `json:"operationID"`
+	Entries     []statRecord `json:"entries"`
+}
+type statChange struct {
+	Before statRecord `json:"before"`
+	After  statRecord `json:"after"`
+}
+type storageChanges struct {
+	Format      int          `json:"format"`
+	OperationID string       `json:"operationID"`
+	Added       []statRecord `json:"added"`
+	Removed     []statRecord `json:"removed"`
+	Changed     []statChange `json:"changed"`
+}
+
+// migrationConfig is the tag-files-migrate configuration created by prepare.
+// Field order follows the design contract; the tool refuses unknown fields.
+type migrationConfig struct {
+	FFprobe string
+	Source  struct {
+		Endpoint, Region             string
+		Buckets                      []string
+		AccessKeyFile, SecretKeyFile string
+	}
+	Database, Catalog, NotMigrated, SnapshotID, RollbackReference string
+	Target                                                        struct {
+		Endpoint, Region, AccessKeyFile, SecretKeyFile string
+	}
+	TargetMetadata, Journal string
+	Budget                  struct{}
+	Exceptions              []any
+}
+
+const (
+	stateFormat      = 2
+	oldFormatMessage = "TARGET_DIR.migration was created by an older migration release. Finish that migration with the release that created it, or delete TARGET_DIR and TARGET_DIR.migration and start again."
+	minioService     = ".minio.sys"
+	legacyReserve    = 64 << 20
+)
+
+var (
+	exactImage = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// warnings receives compare-storage warnings; tests replace it.
+	warnings     io.Writer = os.Stderr
+	errOldFormat           = errors.New(oldFormatMessage)
+)
 
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 func randomID() string {
@@ -205,10 +266,39 @@ func loadOperation(root string) (operation, error) {
 		return s, e
 	}
 	e = json.Unmarshal(b, &s)
-	if e == nil && (s.Format != 1 || s.ID == "") {
+	if e == nil && s.Format != stateFormat {
+		e = errOldFormat
+	} else if e == nil && s.ID == "" {
 		e = errors.New("unsupported migration state")
 	}
 	return s, e
+}
+
+// refuseOldFormat rejects migration state written by a previous tool format:
+// its media copies, archive and journal cannot be resumed by this release.
+func refuseOldFormat(root string) error {
+	for _, name := range []string{"rollback", "source-minio", "archive"} {
+		if _, e := os.Lstat(filepath.Join(root, name)); e == nil {
+			return errOldFormat
+		} else if !os.IsNotExist(e) {
+			return e
+		}
+	}
+	b, e := regular(filepath.Join(root, "state.json"), 1<<20)
+	if os.IsNotExist(e) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	var version struct{ Format *int }
+	if e = json.Unmarshal(b, &version); e != nil {
+		return fmt.Errorf("unreadable migration state: %w", e)
+	}
+	if version.Format == nil || *version.Format != stateFormat {
+		return errOldFormat
+	}
+	return nil
 }
 func environment(row container) (map[string]string, error) {
 	m := map[string]string{}
@@ -357,24 +447,117 @@ func inspectionHash(app, storage container) string {
 	b, _ := json.Marshal([]container{app, storage})
 	return digest(b)
 }
+
+// checkWriters refuses active containers that hold protected source data. Known
+// temporary migration containers may hold it read-only. The only writer allowed
+// is this operation's temporary MinIO, on exactly the source storage mount.
 func checkWriters(rows []container, db, storage mount, operations ...operation) error {
 	for _, r := range rows {
 		if !r.State.Running && !r.State.Paused && !r.State.Restarting {
 			continue
 		}
+		temporary := len(operations) == 1 && knownTemporary(r, operations[0])
 		for _, m := range r.Mounts {
 			if m.Type != "bind" && m.Type != "volume" {
 				continue
 			}
-			if len(operations) == 1 && knownTemporary(r, operations[0]) && !m.RW {
+			protected := m.Source != "" && (overlap(mountIdentity(m), mountIdentity(db)) || overlap(mountIdentity(m), mountIdentity(storage))) || m.Type == "volume" && (db.Type == "volume" && m.Name == db.Name || storage.Type == "volume" && m.Name == storage.Name)
+			if !protected || temporary && (!m.RW || sourceStorageWriter(r, m, storage, operations[0])) {
 				continue
 			}
-			if m.Source != "" && (overlap(mountIdentity(m), mountIdentity(db)) || overlap(mountIdentity(m), mountIdentity(storage))) || m.Type == "volume" && (db.Type == "volume" && m.Name == db.Name || storage.Type == "volume" && m.Name == storage.Name) {
-				return errors.New("a running, paused or restarting container holds protected source data")
+			if temporary {
+				return errors.New("a temporary migration container has a writable mount of protected source data")
 			}
+			return errors.New("a running, paused or restarting container holds protected source data")
 		}
 	}
 	return nil
+}
+
+// sourceStorageWriter reports whether m is the read-write /data mount of this
+// operation's temporary MinIO on exactly the legacy storage mount.
+func sourceStorageWriter(r container, m mount, storage mount, s operation) bool {
+	if strings.TrimPrefix(r.Name, "/") != s.Project+"-source-minio" || r.Image != s.SourceStorageImage || m.Destination != "/data" || m.Type != storage.Type {
+		return false
+	}
+	if m.Type == "volume" && m.Name != storage.Name {
+		return false
+	}
+	return m.Source != "" && filepath.Clean(m.Source) == filepath.Clean(storage.Source) && mountIdentity(m) == mountIdentity(storage)
+}
+
+var (
+	minioEnvironmentName = regexp.MustCompile(`^MINIO_[A-Za-z0-9_]+$`)
+	containerUser        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?$`)
+)
+
+func protocolValue(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsAny(value, "\x00\r\n")
+}
+
+// sourceMinioFiles renders source-minio.env and source-minio.args, which
+// migrate.sh uses to start the installed legacy MinIO image as the legacy
+// container ran it: same user, entrypoint, command and MINIO_* settings.
+func sourceMinioFiles(storage container) (string, string, error) {
+	env, e := environment(storage)
+	if e != nil {
+		return "", "", e
+	}
+	var variables strings.Builder
+	for _, entry := range storage.Config.Env {
+		name, value, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, "MINIO_") && name != "HOME" {
+			continue
+		}
+		if name != "HOME" && !minioEnvironmentName.MatchString(name) {
+			return "", "", errors.New("unsupported legacy MinIO environment variable name")
+		}
+		if !protocolValue(value) {
+			return "", "", errors.New("legacy MinIO environment values cannot contain NUL, CR or LF")
+		}
+		if name == "HOME" && value == "" {
+			continue
+		}
+		variables.WriteString(name + "=" + value + "\n")
+	}
+	user := storage.Config.User
+	if user != "" && !containerUser.MatchString(user) {
+		return "", "", errors.New("unsupported legacy MinIO container user")
+	}
+	args := strings.Builder{}
+	args.WriteString("USER=" + user + "\n")
+	if home := env["HOME"]; home != "" {
+		if !filepath.IsAbs(home) || !protocolValue(home) {
+			return "", "", errors.New("legacy MinIO HOME must be an absolute path")
+		}
+		home = filepath.Clean(home)
+		if home != "/" && home != "/root" {
+			path := filepath.Join(home, ".minio")
+			if strings.ContainsAny(path, ":,") {
+				return "", "", errors.New("legacy MinIO HOME cannot contain colons or commas")
+			}
+			if overlap(path, "/data") {
+				return "", "", errors.New("legacy MinIO HOME inside its data directory is unsupported")
+			}
+			args.WriteString("TMPFS=" + path + "\n")
+		}
+	}
+	command := append(append([]string(nil), storage.Config.Entrypoint...), storage.Config.Cmd...)
+	for _, value := range command {
+		if !protocolValue(value) {
+			return "", "", errors.New("legacy MinIO entrypoint and command cannot contain NUL, CR or LF")
+		}
+	}
+	entrypoint := ""
+	if len(storage.Config.Entrypoint) > 0 {
+		entrypoint = storage.Config.Entrypoint[0]
+		command = command[1:]
+	}
+	args.WriteString("ENTRYPOINT=" + entrypoint + "\n")
+	for _, value := range command {
+		args.WriteString("ARG=" + value + "\n")
+	}
+	return variables.String(), args.String(), nil
 }
 func deploymentFiles(root string) ([]fileRecord, error) {
 	var records []fileRecord
@@ -402,6 +585,10 @@ func discover(o options) error {
 		o.Project = "tag-files-" + digest([]byte(o.TargetDirectory))[:12]
 	}
 	if e := boundedDirectory(o.State); e != nil {
+		return e
+	}
+	// Old-format state is refused before discovery writes anything.
+	if e := refuseOldFormat(o.State); e != nil {
 		return e
 	}
 	if e := os.Chmod(o.State, 0700); e != nil {
@@ -470,12 +657,16 @@ func discover(o options) error {
 	if env["S3__Username"] == "" || env["S3__Password"] == "" {
 		return errors.New("source S3 credentials are not discoverable")
 	}
+	minioEnv, minioArgs, e := sourceMinioFiles(storage)
+	if e != nil {
+		return e
+	}
 	cfg, e := deploymentFiles(o.Deployment)
 	if e != nil {
 		return e
 	}
 	b, _ := json.Marshal(cfg)
-	state := operation{Format: 1, ID: randomID(), SourceDirectory: o.SourceDirectory, TargetDirectory: o.TargetDirectory, Version: o.Version, AppImage: o.AppImage, StorageImage: o.StorageImage, MigrationImage: o.MigrationImage, Project: o.Project, Port: o.Port, AppID: app.ID, StorageID: storage.ID, SourceStorageImage: storage.Image, DatabaseRelative: rel, DatabaseMount: rawMount(dm), StorageMount: rawMount(sm), InspectionHash: inspectionHash(app, storage), DeploymentHash: digest(b)}
+	state := operation{Format: stateFormat, ID: randomID(), SourceDirectory: o.SourceDirectory, TargetDirectory: o.TargetDirectory, Version: o.Version, AppImage: o.AppImage, StorageImage: o.StorageImage, MigrationImage: o.MigrationImage, Project: o.Project, Port: o.Port, AppID: app.ID, StorageID: storage.ID, SourceStorageImage: storage.Image, DatabaseRelative: rel, DatabaseMount: rawMount(dm), StorageMount: rawMount(sm), InspectionHash: inspectionHash(app, storage), DeploymentHash: digest(b)}
 	state.PhysicalValidation = dm.Canonical != "" && sm.Canonical != ""
 	if relative, err := filepath.Rel(mountIdentity(dm), mountIdentity(sm)); err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, "../") {
 		state.StorageRelative = relative
@@ -503,7 +694,7 @@ func discover(o options) error {
 	if e = privateDir(o.State, "source-secrets"); e != nil {
 		return e
 	}
-	for name, value := range map[string]string{"source-secrets/source_access": access + "\n", "source-secrets/source_secret": secret + "\n", "source-minio.env": "MINIO_ROOT_USER=" + access + "\nMINIO_ROOT_PASSWORD=" + secret + "\nMINIO_ACCESS_KEY=" + access + "\nMINIO_SECRET_KEY=" + secret + "\n"} {
+	for name, value := range map[string]string{"source-secrets/source_access": access + "\n", "source-secrets/source_secret": secret + "\n", "source-minio.env": minioEnv, "source-minio.args": minioArgs} {
 		if e = atomicFile(filepath.Join(o.State, name), []byte(value), 0600); e != nil {
 			return e
 		}
@@ -662,7 +853,7 @@ func copyFiles(source, dest string, files []fileRecord) error {
 		i, e := in.Stat()
 		if e != nil || !i.Mode().IsRegular() {
 			in.Close()
-			return errors.New("source changed while opening backup file")
+			return errors.New("source changed while opening a file to copy")
 		}
 		out, e := output.OpenFile(r.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if e != nil {
@@ -672,7 +863,7 @@ func copyFiles(source, dest string, files []fileRecord) error {
 		h := sha256.New()
 		n, e := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(in, r.Size+1), make([]byte, 128<<10))
 		if e == nil && (n != r.Size || hex.EncodeToString(h.Sum(nil)) != r.SHA256) {
-			e = errors.New("source changed while backing up")
+			e = errors.New("source changed while copying")
 		}
 		if e == nil {
 			e = out.Chmod(os.FileMode(r.Mode))
@@ -690,12 +881,12 @@ func copyFiles(source, dest string, files []fileRecord) error {
 		return e
 	}
 	if !equalFiles(files, observed) {
-		return errors.New("rollback copy full-byte verification failed")
+		return errors.New("small rollback copy full-byte verification failed")
 	}
 	return syncDirectory(dest)
 }
-func readBackup(root string) (backupManifest, error) {
-	var m backupManifest
+func readLegacy(root string) (legacyManifest, error) {
+	var m legacyManifest
 	b, e := regular(filepath.Join(root, "manifest.json"), 128<<20)
 	if e != nil {
 		return m, e
@@ -705,44 +896,48 @@ func readBackup(root string) (backupManifest, error) {
 		return m, e
 	}
 	if strings.TrimSpace(string(marker)) != digest(b) {
-		return m, errors.New("rollback manifest checksum mismatch")
+		return m, errors.New("legacy-files manifest checksum mismatch")
 	}
 	e = json.Unmarshal(b, &m)
 	if e == nil && m.Format != 1 {
-		e = errors.New("unsupported rollback format")
+		e = errors.New("unsupported legacy-files format")
 	}
 	return m, e
 }
-func verifyBackup(root string, m backupManifest) error {
+
+// verifyLegacy re-hashes the small rollback copy against its manifest.
+func verifyLegacy(root string, m legacyManifest) error {
 	for _, r := range m.Evidence {
 		b, e := regular(filepath.Join(root, r.Path), 128<<20)
 		if e != nil {
 			return e
 		}
 		if int64(len(b)) != r.Size || digest(b) != r.SHA256 {
-			return errors.New("rollback effective configuration metadata changed")
+			return errors.New("legacy-files effective configuration metadata changed")
 		}
 	}
 	if len(m.Evidence) != 2 {
-		return errors.New("rollback effective configuration evidence is incomplete")
+		return errors.New("legacy-files effective configuration evidence is incomplete")
 	}
-
 	for _, entry := range []struct {
 		name  string
 		files []fileRecord
-	}{{"source", m.Source}, {"storage", m.Storage}, {"deployment", m.Deployment}} {
+	}{{"source", m.Source}, {"deployment", m.Deployment}} {
 		actual, e := tree(filepath.Join(root, entry.name), "")
 		if e != nil {
 			return e
 		}
 		if !equalFiles(actual, entry.files) {
-			return fmt.Errorf("rollback %s bytes changed", entry.name)
+			return fmt.Errorf("legacy-files %s copy changed: %s", entry.name, firstDifference(entry.files, actual))
 		}
 	}
 	return nil
 }
-func sourceSnapshot(o options, s operation) (backupManifest, error) {
-	m := backupManifest{Format: 1, OperationID: s.ID}
+
+// legacySnapshot hashes the legacy database directory, without a nested
+// storage subtree, and the deployment files. It never reads the storage.
+func legacySnapshot(o options, s operation) (legacyManifest, error) {
+	m := legacyManifest{Format: 1, OperationID: s.ID}
 	var e error
 	m.Source, e = tree(o.Source, excludeStorage(s))
 	if e != nil {
@@ -757,10 +952,6 @@ func sourceSnapshot(o options, s operation) (backupManifest, error) {
 	if !found {
 		return m, errors.New("discovered source SQLite file is missing")
 	}
-	m.Storage, e = tree(o.SourceStorage, "")
-	if e != nil {
-		return m, e
-	}
 	m.Deployment, e = deploymentFiles(o.Deployment)
 	if e == nil {
 		b, _ := json.Marshal(m.Deployment)
@@ -770,79 +961,234 @@ func sourceSnapshot(o options, s operation) (backupManifest, error) {
 	}
 	return m, e
 }
-func sameSnapshot(a, b backupManifest) bool {
-	return a.OperationID == b.OperationID && equalFiles(a.Source, b.Source) && equalFiles(a.Storage, b.Storage) && equalFiles(a.Deployment, b.Deployment)
+
+// legacyChange names the first legacy database or deployment file that differs.
+func legacyChange(saved, current legacyManifest) string {
+	if saved.OperationID != current.OperationID {
+		return "the small rollback copy belongs to another operation"
+	}
+	if !equalFiles(saved.Source, current.Source) {
+		return "legacy database directory changed: " + firstDifference(saved.Source, current.Source)
+	}
+	if !equalFiles(saved.Deployment, current.Deployment) {
+		return "legacy deployment files changed: " + firstDifference(saved.Deployment, current.Deployment)
+	}
+	return ""
 }
+func firstDifference(a, b []fileRecord) string {
+	index := func(files []fileRecord) map[string]fileRecord {
+		m := map[string]fileRecord{}
+		for _, f := range files {
+			m[f.Path] = f
+		}
+		return m
+	}
+	x, y := index(a), index(b)
+	for _, f := range a {
+		if g, ok := y[f.Path]; !ok || g != f {
+			return f.Path
+		}
+	}
+	for _, f := range b {
+		if _, ok := x[f.Path]; !ok {
+			return f.Path
+		}
+	}
+	return "file order"
+}
+
+// statTree records path, size, mtime and mode of every entry in the storage
+// tree outside the top-level MinIO service directory. It reads no contents.
+func statTree(root string) ([]statRecord, error) {
+	if e := boundedDirectory(root); e != nil {
+		return nil, e
+	}
+	opened, e := os.OpenRoot(root)
+	if e != nil {
+		return nil, e
+	}
+	defer opened.Close()
+	result := []statRecord{}
+	e = fs.WalkDir(opened.FS(), ".", func(rel string, d fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		if rel == "." {
+			return nil
+		}
+		if rel == minioService {
+			if !d.IsDir() {
+				return errors.New("legacy MinIO service directory is not a real directory")
+			}
+			return fs.SkipDir
+		}
+		i, e := opened.Lstat(rel)
+		if e != nil {
+			return e
+		}
+		st, ok := i.Sys().(*syscall.Stat_t)
+		if !ok {
+			return errors.New("cannot read storage file metadata")
+		}
+		mode := st.Mode & 0o7777
+		if i.IsDir() {
+			result = append(result, statRecord{Path: rel, Mode: mode, Directory: true})
+			return nil
+		}
+		if !i.Mode().IsRegular() {
+			return errors.New("native data contains a symlink or nonregular entry")
+		}
+		result = append(result, statRecord{Path: rel, Size: i.Size(), MtimeNs: i.ModTime().UnixNano(), Mode: mode})
+		return nil
+	})
+	return result, e
+}
+func readStorageStat(path string, s operation) (storageStat, error) {
+	var snapshot storageStat
+	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if e != nil {
+		return snapshot, e
+	}
+	defer f.Close()
+	i, e := f.Stat()
+	if e != nil {
+		return snapshot, e
+	}
+	if !i.Mode().IsRegular() {
+		return snapshot, errors.New("expected a regular storage stat snapshot")
+	}
+	if e = json.NewDecoder(io.LimitReader(f, 4<<30)).Decode(&snapshot); e != nil {
+		return snapshot, fmt.Errorf("unreadable storage stat snapshot: %w", e)
+	}
+	if snapshot.Format != 1 || snapshot.OperationID != s.ID {
+		return snapshot, errors.New("storage stat snapshot belongs to another operation")
+	}
+	return snapshot, nil
+}
+func configuration(s operation) migrationConfig {
+	var c migrationConfig
+	c.FFprobe = "ffprobe"
+	c.Source.Endpoint = "http://frozen-minio:9000"
+	c.Source.Region = "us-east-1"
+	c.Source.Buckets = []string{}
+	c.Source.AccessKeyFile = "/source-secrets/source_access"
+	c.Source.SecretKeyFile = "/source-secrets/source_secret"
+	c.Database = filepath.Join("/source", s.DatabaseRelative)
+	c.Catalog = "/work/catalog"
+	c.NotMigrated = "/work/not-migrated.jsonl"
+	c.SnapshotID = s.ID
+	c.RollbackReference = "stopped old installation at " + s.SourceDirectory
+	c.Target.Endpoint = "http://storage:8333"
+	c.Target.Region = "us-east-1"
+	c.Target.AccessKeyFile = "/target-secrets/s3_access_key"
+	c.Target.SecretKeyFile = "/target-secrets/s3_secret_key"
+	c.TargetMetadata = "/target"
+	c.Journal = "/work/journal/migration.sqlite"
+	c.Exceptions = []any{}
+	return c
+}
+
+// prepare makes the small rollback copy (legacy database directory, deployment
+// files, effective container metadata), takes the storage stat snapshot once
+// and creates config.json. The stopped old installation is the rollback point;
+// no media is copied and no storage file contents are read.
 func prepare(o options) error {
 	s, e := loadOperation(o.State)
 	if e != nil {
 		return e
 	}
-	m, e := sourceSnapshot(o, s)
+	m, e := legacySnapshot(o, s)
 	if e != nil {
 		return e
 	}
-	rollback := filepath.Join(o.State, "rollback")
-	saved, e := readBackup(rollback)
+	legacy := filepath.Join(o.State, "legacy-files")
+	saved, e := readLegacy(legacy)
+	copyNeeded := false
 	if e == nil {
-		if !sameSnapshot(saved, m) {
-			return errors.New("source changed since the verified cold rollback backup")
+		if change := legacyChange(saved, m); change != "" {
+			return errors.New("source changed since the small rollback copy: " + change)
 		}
-		if e = verifyBackup(rollback, saved); e != nil {
+		if e = verifyLegacy(legacy, saved); e != nil {
 			return e
 		}
 	} else if !os.IsNotExist(e) {
 		return e
 	} else {
-		if _, e = os.Lstat(rollback); !os.IsNotExist(e) {
-			return errors.New("existing unverified rollback directory requires inspection")
+		if _, e = os.Lstat(legacy); !os.IsNotExist(e) {
+			return errors.New("existing unverified legacy-files directory requires inspection")
 		}
-		// Budget cold rollback, separate mutable MinIO copy, logical archive/target
-		// estimate, automatic 10 GB archive reserve and working allowance. Native
-		// compression can hide logical bytes; automatic inventory checks again.
-		// Complete source/archive/target charges are aggregated on their shared disk.
-		native, e := totalBytes(m.Source, m.Storage, m.Deployment)
+		copyNeeded = true
+	}
+	statPath := filepath.Join(o.State, "storage-stat.json")
+	var snapshot []byte
+	if _, e = os.Lstat(statPath); os.IsNotExist(e) {
+		// Taken once, before the first temporary MinIO start, so compare-storage
+		// reports changes made by every later run.
+		entries, err := statTree(o.SourceStorage)
+		if err != nil {
+			return err
+		}
+		snapshot, err = json.Marshal(storageStat{Format: 1, OperationID: s.ID, Entries: entries})
+		if err != nil {
+			return err
+		}
+		snapshot = append(snapshot, '\n')
+	} else if e != nil {
+		return e
+	} else if _, e = readStorageStat(statPath, s); e != nil {
+		return e
+	}
+	var inspected []byte
+	need := int64(len(snapshot))
+	if copyNeeded {
+		// Include effective environment and mount/image metadata in the private
+		// rollback material; source Compose files alone may omit those values.
+		inspected, e = rawSourceContainers(filepath.Join(o.State, "docker-inspect.json"), s.SourceDirectory)
 		if e != nil {
 			return e
 		}
-		if native > (math.MaxInt64-10_000_000_000-(1<<30))/5 {
+		small, err := totalBytes(m.Source, m.Deployment)
+		if err != nil {
+			return err
+		}
+		if small > math.MaxInt64-legacyReserve-need-int64(len(inspected)) {
 			return errors.New("disk estimate overflow")
 		}
-		need := native*5 + 10_000_000_000 + (1 << 30)
+		need += small + int64(len(inspected))
+	}
+	if copyNeeded || snapshot != nil {
+		// Only the small files above are written here; the media stays in place.
+		need += legacyReserve
 		capacity := o.AvailableBytes
 		if capacity == nil {
 			capacity = available
 		}
-		free, e := capacity(o.State)
-		if e != nil {
-			return e
+		free, err := capacity(o.State)
+		if err != nil {
+			return err
 		}
 		if free < need {
-			return fmt.Errorf("insufficient disk space before rollback: need at least %d bytes, available %d", need, free)
+			return fmt.Errorf("insufficient disk space for the small rollback copy: need at least %d bytes, available %d", need, free)
 		}
-		stage, e := os.MkdirTemp(o.State, "rollback-incomplete-")
-		if e != nil {
-			return e
+	}
+	if copyNeeded {
+		stage, err := os.MkdirTemp(o.State, "legacy-files-incomplete-")
+		if err != nil {
+			return err
 		}
 		for _, entry := range []struct {
 			source, name string
 			files        []fileRecord
-		}{{o.Source, "source", m.Source}, {o.SourceStorage, "storage", m.Storage}, {o.Deployment, "deployment", m.Deployment}} {
-			if e = copyFiles(entry.source, filepath.Join(stage, entry.name), entry.files); e != nil {
-				return fmt.Errorf("rollback attempt retained at %s: %w", stage, e)
+		}{{o.Source, "source", m.Source}, {o.Deployment, "deployment", m.Deployment}} {
+			if err = copyFiles(entry.source, filepath.Join(stage, entry.name), entry.files); err != nil {
+				return fmt.Errorf("small rollback copy attempt retained at %s: %w", stage, err)
 			}
 		}
-		// Include effective environment and mount/image metadata in the private
-		// rollback material; source Compose files alone may omit those values.
-		inspected, e := rawSourceContainers(filepath.Join(o.State, "docker-inspect.json"), s.SourceDirectory)
-		if e != nil {
-			return e
+		if err = atomicFile(filepath.Join(stage, "containers.json"), inspected, 0600); err != nil {
+			return err
 		}
-		if e = atomicFile(filepath.Join(stage, "containers.json"), inspected, 0600); e != nil {
-			return e
-		}
-		if e = saveJSON(filepath.Join(stage, "operation.json"), s); e != nil {
-			return e
+		if err = saveJSON(filepath.Join(stage, "operation.json"), s); err != nil {
+			return err
 		}
 		for _, name := range []string{"containers.json", "operation.json"} {
 			data, err := regular(filepath.Join(stage, name), 128<<20)
@@ -851,54 +1197,53 @@ func prepare(o options) error {
 			}
 			m.Evidence = append(m.Evidence, fileRecord{Path: name, Size: int64(len(data)), SHA256: digest(data), Mode: 0600})
 		}
-		if e = inheritTreeOwner(stage, o.State); e != nil {
-			return e
+		if err = inheritTreeOwner(stage, o.State); err != nil {
+			return err
 		}
-		if e = saveJSON(filepath.Join(stage, "manifest.json"), m); e != nil {
-			return e
+		if err = saveJSON(filepath.Join(stage, "manifest.json"), m); err != nil {
+			return err
 		}
-		b, e := regular(filepath.Join(stage, "manifest.json"), 128<<20)
-		if e != nil {
-			return e
+		b, err := regular(filepath.Join(stage, "manifest.json"), 128<<20)
+		if err != nil {
+			return err
 		}
-		if e = atomicFile(filepath.Join(stage, "complete"), []byte(digest(b)+"\n"), 0600); e != nil {
-			return e
+		if err = atomicFile(filepath.Join(stage, "complete"), []byte(digest(b)+"\n"), 0600); err != nil {
+			return err
 		}
-		after, e := sourceSnapshot(o, s)
-		if e != nil {
-			return e
+		after, err := legacySnapshot(o, s)
+		if err != nil {
+			return err
 		}
-		if !sameSnapshot(m, after) {
-			return errors.New("source changed during cold rollback backup")
+		if change := legacyChange(m, after); change != "" {
+			return errors.New("source changed during the small rollback copy: " + change)
 		}
-		if e = os.Rename(stage, rollback); e != nil {
-			return e
+		if err = os.Rename(stage, legacy); err != nil {
+			return err
 		}
-		if e = syncDirectory(o.State); e != nil {
+		if err = syncDirectory(o.State); err != nil {
+			return err
+		}
+	}
+	if snapshot != nil {
+		if e = atomicFile(statPath, snapshot, 0600); e != nil {
 			return e
 		}
 	}
-	clone := filepath.Join(o.State, "source-minio")
-	if _, e = os.Lstat(clone); e == nil {
-		return boundedDirectory(clone)
+	config := filepath.Join(o.State, "config.json")
+	if _, e = os.Lstat(config); e == nil {
+		// A retained configuration may hold reviewed exceptions or budgets.
+		_, e = regular(config, 1<<20)
+		return e
 	} else if !os.IsNotExist(e) {
 		return e
 	}
-	stage, e := os.MkdirTemp(o.State, "source-minio-incomplete-")
-	if e != nil {
-		return e
-	}
-	if e = copyFiles(filepath.Join(rollback, "storage"), stage, m.Storage); e != nil {
-		return e
-	}
-	if e = inheritTreeOwner(stage, o.State); e != nil {
-		return e
-	}
-	if e = os.Rename(stage, clone); e != nil {
-		return e
-	}
-	return syncDirectory(o.State)
+	return saveJSON(config, configuration(s))
 }
+
+// verifySource checks that the legacy containers are unchanged and stopped,
+// that no other writer holds the source, and that the legacy database
+// directory and deployment files equal the small rollback copy. It does not
+// read the storage tree; migrated objects are protected by their hashes.
 func verifySource(o options) error {
 	s, e := loadOperation(o.State)
 	if e != nil {
@@ -928,18 +1273,73 @@ func verifySource(o options) error {
 	if e = checkWriters(rows, app.Mounts[0], storage.Mounts[0], s); e != nil {
 		return e
 	}
-	m, e := readBackup(filepath.Join(o.State, "rollback"))
+	legacy := filepath.Join(o.State, "legacy-files")
+	m, e := readLegacy(legacy)
 	if e != nil {
 		return e
 	}
-	current, e := sourceSnapshot(o, s)
+	current, e := legacySnapshot(o, s)
 	if e != nil {
 		return e
 	}
-	if !sameSnapshot(m, current) {
-		return errors.New("source bytes changed since cold rollback")
+	if change := legacyChange(m, current); change != "" {
+		return errors.New("source changed since the small rollback copy: " + change)
 	}
-	return verifyBackup(filepath.Join(o.State, "rollback"), m)
+	return verifyLegacy(legacy, m)
+}
+
+// compareStorage compares the storage tree outside .minio.sys with the stat
+// snapshot from prepare. Changes are warnings: migrated objects are protected
+// by their recorded hashes, so only unreadable state is an error.
+func compareStorage(o options) error {
+	s, e := loadOperation(o.State)
+	if e != nil {
+		return e
+	}
+	before, e := readStorageStat(filepath.Join(o.State, "storage-stat.json"), s)
+	if e != nil {
+		return e
+	}
+	after, e := statTree(o.SourceStorage)
+	if e != nil {
+		return e
+	}
+	changes := storageChanges{Format: 1, OperationID: s.ID, Added: []statRecord{}, Removed: []statRecord{}, Changed: []statChange{}}
+	current := map[string]statRecord{}
+	for _, r := range after {
+		current[r.Path] = r
+	}
+	previous := map[string]bool{}
+	for _, r := range before.Entries {
+		previous[r.Path] = true
+		now, ok := current[r.Path]
+		if !ok {
+			changes.Removed = append(changes.Removed, r)
+		} else if now != r {
+			changes.Changed = append(changes.Changed, statChange{Before: r, After: now})
+		}
+	}
+	for _, r := range after {
+		if !previous[r.Path] {
+			changes.Added = append(changes.Added, r)
+		}
+	}
+	if e = saveJSON(filepath.Join(o.State, "storage-changes.json"), changes); e != nil {
+		return e
+	}
+	for _, r := range changes.Added {
+		fmt.Fprintf(warnings, "Tag Files migration: warning: old storage entry added outside %s: %s\n", minioService, r.Path)
+	}
+	for _, r := range changes.Removed {
+		fmt.Fprintf(warnings, "Tag Files migration: warning: old storage entry removed outside %s: %s\n", minioService, r.Path)
+	}
+	for _, c := range changes.Changed {
+		fmt.Fprintf(warnings, "Tag Files migration: warning: old storage entry changed outside %s: %s\n", minioService, c.After.Path)
+	}
+	if count := len(changes.Added) + len(changes.Removed) + len(changes.Changed); count > 0 {
+		fmt.Fprintf(warnings, "Tag Files migration: warning: %d old storage changes outside %s; see storage-changes.json in the migration state\n", count, minioService)
+	}
+	return nil
 }
 func installationHash(target string) (string, error) {
 	var hashes []string
@@ -956,6 +1356,10 @@ func configureTarget(o options) error {
 	s, e := loadOperation(o.State)
 	if e != nil {
 		return e
+	}
+	// prepare creates config.json; target configuration only requires it.
+	if _, e = regular(filepath.Join(o.State, "config.json"), 1<<20); e != nil {
+		return fmt.Errorf("migration configuration from prepare is missing: %w", e)
 	}
 	h, e := installationHash(o.Target)
 	if e != nil {
@@ -997,14 +1401,7 @@ func configureTarget(o options) error {
 			return e
 		}
 	}
-	config := filepath.Join(o.State, "config.json")
-	if _, e = os.Lstat(config); e == nil {
-		_, e = regular(config, 1<<20)
-		return e
-	} else if !os.IsNotExist(e) {
-		return e
-	}
-	return saveJSON(config, map[string]any{"FFprobe": "ffprobe", "Source": map[string]any{"Endpoint": "http://frozen-minio:9000", "Region": "us-east-1", "Buckets": []string{}, "AccessKeyFile": "/source-secrets/source_access", "SecretKeyFile": "/source-secrets/source_secret"}, "Database": filepath.Join("/source", s.DatabaseRelative), "Archive": "/work/archive/run-001", "SnapshotID": s.ID, "RollbackReference": "verified cold rollback at " + s.TargetDirectory + ".migration/rollback", "RollbackVerified": true, "Target": map[string]any{"Endpoint": "http://storage:8333", "Region": "us-east-1", "AccessKeyFile": "/target-secrets/s3_access_key", "SecretKeyFile": "/target-secrets/s3_secret_key"}, "TargetMetadata": "/target", "Journal": "/work/journal/migration.sqlite", "Budget": map[string]int64{}, "Exceptions": []any{}})
+	return nil
 }
 func finalize(o options) error {
 	s, e := loadOperation(o.State)
@@ -1052,7 +1449,7 @@ func finalize(o options) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected discover, prepare, verify-source, configure-target or finalize")
+		return errors.New("expected discover, prepare, verify-source, compare-storage, configure-target or finalize")
 	}
 	fs := flag.NewFlagSet("tag-files-migration-host", flag.ContinueOnError)
 	var o options
@@ -1086,6 +1483,8 @@ func run(args []string) error {
 		return prepare(o)
 	case "verify-source":
 		return verifySource(o)
+	case "compare-storage":
+		return compareStorage(o)
 	case "configure-target":
 		return configureTarget(o)
 	case "finalize":

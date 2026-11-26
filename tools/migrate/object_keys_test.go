@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mikd1/tag-files/app/internal/domain"
@@ -17,8 +18,11 @@ func TestMigrationPublishedPlansUseRuntimeOwnedObjectKeys(t *testing.T) {
 	library := "be69309a-e888-4435-ad61-9fc8aa9fabcf"
 	var primary, poster int
 	for _, plan := range makePlans(m, library) {
-		if plan.Role == "quarantine" {
-			continue
+		if plan.Role != "primary" && plan.Role != "poster" {
+			t.Errorf("unexpected plan role %q: nothing unreferenced goes to the target", plan.Role)
+		}
+		if strings.HasPrefix(plan.Key, "quarantine/") {
+			t.Errorf("quarantine key planned: %s", plan.Key)
 		}
 		if !domain.OwnedObjectKey(library, plan.AssetID, plan.Role, plan.Key) {
 			t.Errorf("published %s is inaccessible to media serving: %s", plan.Role, plan.Key)
@@ -35,14 +39,14 @@ func TestMigrationPublishedPlansUseRuntimeOwnedObjectKeys(t *testing.T) {
 }
 
 func TestLegacyInaccessiblePublishedMappingsCannotVerifyOrResume(t *testing.T) {
-	m, source, archive := scanned(t)
+	m, source, journalPath := scanned(t)
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	destination := newDestination()
-	config := ApplyConfig{Archive: archive, Journal: filepath.Join(t.TempDir(), "journal.sqlite"), TargetID: "fixture-target", Budget: Budget{WritePeakBytes: 1, MetadataBytes: 1, ReserveBytes: 1}, Capacity: func(context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
+	config := ApplyConfig{Journal: journalPath, TargetID: "fixture-target", Budget: Budget{WritePeakBytes: 1, MetadataBytes: 1, ReserveBytes: 1}, Capacity: func(context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
 	if err = Apply(ctx, config, m, source, db, destination); err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +60,6 @@ func TestLegacyInaccessiblePublishedMappingsCannotVerifyOrResume(t *testing.T) {
 	plans := makePlans(m, library)
 	legacy := map[string]string{}
 	for _, plan := range plans {
-		if plan.Role == "quarantine" {
-			continue
-		}
 		key := "primary/" + library + "/" + plan.AssetID + "/media"
 		if plan.Role == "poster" {
 			key = "previews/" + library + "/" + plan.AssetID + "/poster.jpg"
@@ -126,5 +127,41 @@ func TestLegacyInaccessiblePublishedMappingsCannotVerifyOrResume(t *testing.T) {
 		if err = db.Reader().QueryRow(`SELECT object_key FROM assets WHERE id=?`, id).Scan(&got); err != nil || got != key {
 			t.Fatalf("published descriptor was rewritten: %s %v", got, err)
 		}
+	}
+}
+
+// A journal written by the archive-based release (user_version 1) is refused
+// before any writer opens it, and its bytes stay unchanged.
+func TestVersionOneJournalIsRefusedUntouched(t *testing.T) {
+	m, source, journal := scanned(t)
+	old, err := sql.Open("sqlite3", journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = old.Exec(`PRAGMA application_id=1413893450; PRAGMA user_version=1; CREATE TABLE run(singleton INTEGER PRIMARY KEY); CREATE TABLE objects(id TEXT PRIMARY KEY, object_key TEXT, archive_path TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	destination := newDestination()
+	config := ApplyConfig{Journal: journal, TargetID: "v1", Budget: Budget{ReserveBytes: 1}, Capacity: ample}
+	if err = Apply(ctx, config, m, source, db, destination); err == nil || !strings.Contains(err.Error(), "older migration release") {
+		t.Fatalf("version 1 journal accepted: %v", err)
+	}
+	if after, _ := os.ReadFile(journal); !bytes.Equal(before, after) || destination.puts != 0 {
+		t.Fatal("version 1 journal was modified or objects were written")
+	}
+	if _, err = Verify(ctx, config, m, source, db, destination); err == nil {
+		t.Fatal("version 1 journal verified")
 	}
 }

@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-11-25
 ---
@@ -42,7 +42,35 @@ The stopped old installation stays as the rollback point.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The migration now reads the stopped legacy MinIO in place and keeps no copy
+of the media. It needs about the size of the files to copy plus a reserve:
+about 117 GB for 100 GB of migrated files instead of about 511 GB. Each
+migrated file is read twice (hash, copy); final checks read nothing again.
+
+- `migrate.sh` starts the installed legacy MinIO image on the original storage
+  with the old container's user, entrypoint, command and `MINIO_*` settings,
+  on a temporary internal network. A watchdog stops it if the old installation
+  starts.
+- The catalog step runs before the target exists. It lists blocking issues,
+  writes `not-migrated.jsonl` (files that stay in the old installation, by
+  group) and checks free space; a shortage stops the run with required and
+  available bytes.
+- A checkpointed hash pass reads each migrated file once and freezes the
+  manifest. The copy then streams with bounded buffers and a full read-back
+  after each write. Interrupted runs resume without `.attempt-NNN`; verified
+  objects are not uploaded again.
+- Changes to the legacy database or a migrated file refuse; other changes give
+  warnings. The quarantine and the manual `scan`/`copy`/`verify`/`probe`
+  commands are gone. Old-format migration state is refused.
+- Rollback is starting the old installation; only a small copy of the
+  database, deployment files and credentials is kept.
+
+Decisions made along the way are in the Log, notably: HEAD plus the ETag
+recorded at read-back for final checks; a migrated object that stops being the
+latest version refuses; `unknown_thumbnail_status` with `archive_only` now
+leaves the row in the old installation; a failed probe is retried on rerun.
+`7dzq` (portable `check-migration-large`) was done here. Follow-up: `dcc5`
+(progress output and the count report) builds on this.
 
 ---
 
@@ -54,7 +82,8 @@ The stopped old installation stays as the rollback point.
 
 Current flow, where the copies come from, read counts, code constraints and the
 rejected backup/restore path: [research.md](sbvb-migrate-a-large-library-with-one/research.md).
-Read it first.
+Read it first. The implementation contract between the Go tool and the host
+side is in [design.md](sbvb-migrate-a-large-library-with-one/design.md).
 
 ### Target flow
 
@@ -252,8 +281,76 @@ available. Keep the per-object budget gate.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Design contract (`design.md`)
+- [x] Go tool: catalog, object-use function, `not-migrated.jsonl`, free-space check
+- [x] Go tool: hash pass with checkpoint and probe, frozen manifest
+- [x] Go tool: streaming copy, journal v2, HEAD-only verification, change detection
+- [x] Go tool: `catalog`/`auto` CLI, manual subcommands removed, unit tests (counting source)
+- [x] Large check: `large_cli_integration_test.go` on `auto`, portable image (7dzq)
+- [x] Host helper: format 2, old-format refusal, small rollback copy, stat snapshot, MinIO args, `checkWriters`
+- [x] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
+- [x] `scripts/test_migrate_host.py` and host Go tests
+- [x] Rehearsal `scripts/test_migrate.py` adapted and passing
+- [x] `scripts/check` passes; large migration check passes
+- [x] Docs: migration, operations, development, decisions, C4
+- [x] Independent review, fixes
+- [x] Close task
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Final verification checks each target object by HEAD (size, content type,
+  metadata) and the ETag recorded right after the full read-back; the object
+  client exposes no stored SHA-256 on HEAD. Cost if wrong: a silent storage
+  change that keeps the ETag goes unnoticed until the app reads the object.
+- The free-space check measures the migration-state filesystem only: the target
+  is created by renaming a setup stage out of that directory, so both always
+  share a filesystem. Cost if wrong: none known.
+- The storage stat snapshot is taken once in `prepare`, before the first
+  temporary MinIO start, so changes made by any later run are reported. Cost if
+  wrong: a warning for files MinIO rewrites at startup.
+- Delete markers are counted in `plan.json`, not listed in
+  `not-migrated.jsonl`; they have no bytes. Per-object `quarantined_object`
+  issues are dropped in favour of `not-migrated.jsonl`.
+- `7dzq` (portable `check-migration-large` image) is done here, because the
+  large check cannot run on this machine otherwise.
+- Host side: `checkWriters` requires read-only mounts of temporary containers
+  only where they overlap the source; `migrate-run` keeps its writable `/work`
+  and `/target`. Cost if wrong: none for source protection.
+- Host side: `source-minio.env` also carries the legacy `HOME`, so the
+  `TMPFS=$HOME/.minio` line matches the directory MinIO uses. A `HOME` whose
+  `.minio` falls inside `/data` is refused.
+- Host side: `verify-source` re-hashes the legacy database copy in
+  `legacy-files/` on each call: one database-sized read per phase boundary,
+  never the media.
+- Go tool: a migrated object that is no longer the latest version refuses,
+  beyond the listing-identity rule. Cost if wrong: a refusal where a run could
+  have continued.
+- Go tool: multipart objects rely on `objectstore.Client.Complete`, which
+  already reads the whole object back; the whole SHA-256 is checked from its
+  result. Single puts are read back with `Verify`.
+- Go tool: target credentials are hashed into `automatic.json` at the first
+  `auto` and enforced afterwards; `catalog` needs no target secrets.
+- Go tool: `SourceObjectCount`/`SourceBytes` in the report count unique
+  migrated objects (report version 2). A damaged checkpoint line in the middle
+  of `hashes.jsonl`, or a complete catalog that fails verification, refuses and
+  is kept.
+- `unknown_thumbnail_status` now marks the item invalid, so its accepted
+  `archive_only` decision leaves the row and its files in the old installation,
+  like every other row that is not migrated. Before, the row was imported
+  without a poster. Cost if wrong: such rows need a manual re-upload.
+- Review (fresh-context subagent, diff vs Spec): nothing high-severity.
+  Fixed: the watchdog and `cleanup` retry stopping the temporary MinIO until
+  it is confirmed stopped, and `cleanup` prints a `docker stop` warning if it
+  cannot confirm it (daemon restart with live-restore); network removal waits
+  for auto-removed endpoints; rollback docs say to check that no
+  `<project>-source-minio` runs; `SinglePutLimit` must be within 1 byte and the
+  part size, checked before the journal opens; a failed ffprobe result is
+  probed again on rerun (only those objects are read again) instead of being
+  reused; two doc sentences corrected; the free-space rehearsal is its own test
+  so its skip on hosts with a large `/dev/shm` hides nothing else.
+- Review, accepted: two concurrent migrations of the same `SOURCE_DIR` into
+  different targets could both start a temporary MinIO; each run's next
+  `verify-source`, right after MinIO readiness, refuses the other's container.
+  Cost if wrong: two MinIO processes for a few seconds during an operator error.
+- Review, partly accepted: the free-space line names the container path
+  `/work/journal`; the catalog failure message adds the host path.

@@ -46,24 +46,15 @@ func (d *lostCreateDestination) CreateMultipart(_ context.Context, key, _ string
 func TestEachUncertainMultipartCreatePersistsEpochBeforeDispatch(t *testing.T) {
 	p := legacyFixture(t)
 	source := fixtureSource()
-	large := bytes.Repeat([]byte("abcdef"), 2<<20)
-	for index, object := range source.objects {
-		if object.Key == "video.mp4" {
-			source.objects[index].Size = int64(len(large))
-			source.data[object.Identity()] = large
-		}
-	}
-	archive := filepath.Join(t.TempDir(), "archive")
-	m, err := Scan(ctx, ScanConfig{Database: p, Archive: archive, SnapshotID: "lost-create-epochs", RollbackReference: "cold fixture", RollbackVerified: true}, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source.setData("video.mp4", bytes.Repeat([]byte("abcdef"), 2<<20))
+	f := frozenFixture(t, p, source, "lost-create-epochs", 5<<20)
+	m := f.m
 	target, err := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer target.Close()
-	c := ApplyConfig{Archive: archive, Journal: filepath.Join(t.TempDir(), "journal.sqlite"), TargetID: "create-epochs", PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{ReserveBytes: 1}, Capacity: func(context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
+	c := ApplyConfig{Journal: f.journal, TargetID: "create-epochs", PartSize: 5 << 20, SinglePutLimit: 5 << 20, Budget: Budget{ReserveBytes: 1}, Capacity: func(context.Context) (int64, int64, error) { return 1 << 40, 1 << 20, nil }}
 	destination := &lostCreateDestination{fakeMultipartDestination: &fakeMultipartDestination{fakeDestination: newDestination()}, epoch: "epoch-1", journal: c.Journal, t: t}
 	for _, step := range []struct {
 		epoch   string

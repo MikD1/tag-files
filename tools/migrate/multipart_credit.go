@@ -3,12 +3,8 @@ package migrate
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 )
@@ -68,15 +64,8 @@ func preflightMultipartCredit(ctx context.Context, c ApplyConfig, j *journal, p 
 	if len(listed) > 10000 {
 		return credit, fmt.Errorf("%w: too many listed multipart parts", objectstore.ErrIntegrity)
 	}
-	path, err := safePath(c.Archive, p.ArchivePath)
-	if err != nil {
-		return credit, err
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return credit, err
-	}
-	defer file.Close()
+	// Credit is proven against the part hashes recorded by the hash pass; the
+	// source is not read.
 	seen := map[int]bool{}
 	for _, part := range listed {
 		if err := ctx.Err(); err != nil {
@@ -101,13 +90,8 @@ func preflightMultipartCredit(ctx context.Context, c ApplyConfig, j *journal, p 
 		if err != nil {
 			return credit, err
 		}
-		n, sum, err := digestReader(io.NewSectionReader(file, offset, size))
-		if err != nil {
-			return credit, err
-		}
-		raw, _ := hex.DecodeString(sum)
-		sha := base64.StdEncoding.EncodeToString(raw)
-		if n != size || boundSize != size || boundSHA != sha || (etag.Valid && etag.String != part.ETag) {
+		sha := p.Parts[part.Number-1]
+		if boundSize != size || boundSHA != sha || (etag.Valid && etag.String != part.ETag) {
 			return credit, fmt.Errorf("%w: source/listed part differs from immutable binding", objectstore.ErrIntegrity)
 		}
 		if part.SHA256 != "" {

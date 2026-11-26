@@ -34,26 +34,31 @@ func ValidateExceptions(m *Manifest, exceptions []Exception) error {
 	if _, err := resolve(m, exceptions); err != nil {
 		return err
 	}
+	return refuseUnknownSchema(m)
+}
+
+func refuseUnknownSchema(m *Manifest) error {
 	for _, issue := range m.Issues {
 		if issue.Code == "unknown_schema" {
-			return fmt.Errorf("unsupported schema requires a matching reviewed tool; raw archive retained")
+			return fmt.Errorf("unsupported legacy schema requires a matching reviewed migration release; nothing was migrated and the old installation is unchanged")
 		}
 	}
 	return nil
 }
 
-// ValidateProbe retains failures in the report, but permits an absent primary
-// only when the matching source issue has an explicit missing_media decision.
+// ValidateProbe expects one result for every valid Image or Video item. It
+// permits an absent primary only when the matching source issue has an
+// explicit missing_media decision; every other failure refuses.
 func ValidateProbe(m *Manifest, report ProbeReport, exceptions []Exception) error {
 	if err := ValidateExceptions(m, exceptions); err != nil {
 		return err
 	}
 	if report.RunID != m.RunID {
-		return fmt.Errorf("media inspection archive identity differs")
+		return fmt.Errorf("media inspection run identity differs")
 	}
 	expected := map[int64]bool{}
 	for _, item := range m.Model.Items {
-		if item.Kind == "Image" || item.Kind == "Video" {
+		if item.Valid && (item.Kind == "Image" || item.Kind == "Video") {
 			expected[item.ID] = true
 		}
 	}
@@ -77,87 +82,56 @@ func ValidateProbe(m *Manifest, report ProbeReport, exceptions []Exception) erro
 		if result.Error == "missing primary" && decisions["missing_primary\x00"+entity] == "missing_media" {
 			continue
 		}
-		archived := false
-		for _, item := range m.Model.Items {
-			if item.ID == result.ItemID && !item.Valid {
-				archived = decisions["invalid_row\x00"+entity] == "archive_only" || decisions["invalid_duration\x00"+entity] == "archive_only"
-			}
-		}
-		if !archived {
-			failures = append(failures, fmt.Errorf("media inspection failed for item %d: %s", result.ItemID, result.Error))
-		}
+		failures = append(failures, fmt.Errorf("media inspection failed for item %d: %s", result.ItemID, result.Error))
 	}
 	return errors.Join(failures...)
 }
 
-// Probe checks the existing bytes without transcoding or changing the archive.
-// This opening check supplements the complete source/destination hashes.
-func Probe(ctx context.Context, root, ffprobe string) (ProbeReport, error) {
-	report := ProbeReport{Version: 1, CheckedAt: now()}
-	m, e := LoadArchive(ctx, root)
-	if e != nil {
-		return report, e
+type ffprobe struct{ path, version string }
+
+func newFFprobe(ctx context.Context, name string) (*ffprobe, error) {
+	if name == "" {
+		name = "ffprobe"
 	}
-	report.RunID = m.RunID
-	path, e := exec.LookPath(ffprobe)
+	path, e := exec.LookPath(name)
 	if e != nil {
-		return report, e
+		return nil, e
 	}
 	version, e := process.Run(ctx, process.Command{Path: path, Args: []string{"-version"}}, process.DefaultLimits())
 	if e != nil {
-		return report, e
+		return nil, fmt.Errorf("ffprobe -version: %w", e)
 	}
-	report.Tool = string(version.Stdout)
-	latest := map[string]SourceObject{}
-	for _, o := range m.Objects {
-		if o.Latest && !o.DeleteMarker {
-			latest[o.Bucket+"\x00"+o.Key] = o
+	return &ffprobe{path: path, version: string(version.Stdout)}, nil
+}
+
+// inspect checks that ffprobe opens the bytes as an image or video. It never
+// transcodes or changes the file.
+func (f *ffprobe) inspect(ctx context.Context, path string) probeOutcome {
+	var outcome probeOutcome
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	r, runErr := process.Run(bounded, process.Command{Path: f.path, Args: []string{"-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "stream=index,codec_name,codec_type,width,height", "-of", "json", path}}, process.DefaultLimits())
+	cancel()
+	var doc struct {
+		Streams []struct {
+			CodecType string `json:"codec_type"`
 		}
 	}
-	var failures []error
-	for _, i := range m.Model.Items {
-		if i.Kind != "Image" && i.Kind != "Video" {
-			continue
+	switch {
+	case runErr != nil:
+		outcome.Error = fmt.Sprintf("ffprobe: %v; %s", runErr, r.Stderr)
+	case json.Unmarshal(r.Stdout, &doc) != nil:
+		outcome.Error = "invalid ffprobe output"
+	default:
+		for _, s := range doc.Streams {
+			if s.CodecType == "video" {
+				outcome.Openable = true
+			}
 		}
-		o, ok := latest["library\x00"+i.FileName]
-		result := ProbeResult{ItemID: i.ID, SourceID: o.Identity(), SHA256: o.SHA256}
-		if !ok {
-			result.Error = "missing primary"
+		if !outcome.Openable {
+			outcome.Error = "no image/video stream"
 		} else {
-			p, e := safePath(root, o.ArchivePath)
-			if e != nil {
-				return report, e
-			}
-			bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			r, runErr := process.Run(bounded, process.Command{Path: path, Args: []string{"-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "stream=index,codec_name,codec_type,width,height", "-of", "json", p}}, process.DefaultLimits())
-			cancel()
-			var doc struct {
-				Streams []struct {
-					CodecType string `json:"codec_type"`
-				}
-			}
-			if runErr != nil {
-				result.Error = fmt.Sprintf("ffprobe: %v; %s", runErr, r.Stderr)
-			} else if e = json.Unmarshal(r.Stdout, &doc); e != nil {
-				result.Error = "invalid ffprobe output"
-			} else {
-				for _, s := range doc.Streams {
-					if s.CodecType == "video" {
-						result.Openable = true
-					}
-				}
-				if !result.Openable {
-					result.Error = "no image/video stream"
-				} else {
-					result.Streams = json.RawMessage(r.Stdout)
-				}
-			}
+			outcome.Streams = json.RawMessage(r.Stdout)
 		}
-		if !result.Openable {
-			failures = append(failures, fmt.Errorf("item %d: %s", i.ID, result.Error))
-		}
-		report.Results = append(report.Results, result)
 	}
-	report.Complete = len(failures) == 0
-	return report, errors.Join(failures...)
+	return outcome
 }

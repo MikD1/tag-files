@@ -421,6 +421,9 @@ func readModel(ctx context.Context, db *sql.DB) (Model, []Issue, error) {
 			issues = append(issues, issue("invalid_row", fmt.Sprintf("item:%d", i.ID), "out-of-range ID/scalar or unknown media kind", true))
 		}
 		if i.ThumbnailStatus != "NotGenerated" && i.ThumbnailStatus != "Generated" && i.ThumbnailStatus != "Failed" {
+			// The accepted decision is archive_only: the row and its files stay in
+			// the old installation, like every other row that is not migrated.
+			i.Valid = false
 			issues = append(issues, issue("unknown_thumbnail_status", fmt.Sprintf("item:%d", i.ID), i.ThumbnailStatus, true))
 		}
 		model.Items = append(model.Items, i)
@@ -553,6 +556,9 @@ func sourceCategoryIDs(m Model, c Category) []int64 {
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
+
+// classify derives provenance evidence and source issues. Which objects are
+// migrated is decided only by objectUses.
 func classify(m *Manifest) {
 	collections, tags, items := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, c := range m.Model.Collections {
@@ -561,13 +567,7 @@ func classify(m *Manifest) {
 	for _, t := range m.Model.Tags {
 		tags[t.ID] = t.Valid
 	}
-	used := map[string]bool{}
-	latest := map[string]SourceObject{}
-	for _, o := range m.Objects {
-		if o.Latest && !o.DeleteMarker {
-			latest[o.Bucket+"\x00"+o.Key] = o
-		}
-	}
+	latest := latestObjects(m.Objects)
 	for idx := range m.Model.Items {
 		i := &m.Model.Items[idx]
 		i.Provenance = "legacy_unknown"
@@ -576,7 +576,7 @@ func classify(m *Manifest) {
 		if !hasPrimary {
 			i.OriginalAvailability = "missing_primary"
 		} else {
-			i.ProvenanceEvidence = []string{"primary matched exact LibraryItems.FileName", "primary SHA256=" + primary.SHA256}
+			i.ProvenanceEvidence = []string{"primary matched exact LibraryItems.FileName", "primary ETag=" + primary.ETag}
 			matches := []Processing{}
 			owners := 0
 			for _, other := range m.Model.Items {
@@ -601,7 +601,7 @@ func classify(m *Manifest) {
 					i.OriginalAvailability = "retained_as_primary"
 				}
 				if _, ok := latest["temporary\x00"+job.OriginalFileName]; ok {
-					i.ProvenanceEvidence = append(i.ProvenanceEvidence, "same-name temporary object is archived; name alone does not prove original identity")
+					i.ProvenanceEvidence = append(i.ProvenanceEvidence, "same-name temporary object is not migrated and stays in the old installation; name alone does not prove original identity")
 					if i.Kind == "Video" {
 						i.OriginalAvailability = "unknown"
 					}
@@ -614,18 +614,12 @@ func classify(m *Manifest) {
 		if i.CollectionID != nil && !collections[*i.CollectionID] {
 			m.Issues = append(m.Issues, issue("dangling_collection", fmt.Sprintf("item:%d", i.ID), fmt.Sprintf("collection %d is absent", *i.CollectionID), true))
 		}
-		key := "library\x00" + i.FileName
-		if _, ok := latest[key]; !ok {
+		if !hasPrimary {
 			m.Issues = append(m.Issues, issue("missing_primary", fmt.Sprintf("item:%d", i.ID), i.FileName, true))
-		} else {
-			used[key] = true
 		}
 		if i.ThumbnailStatus == "Generated" {
-			poster := "thumbnail\x00" + posterKey(i.FileName)
-			if _, ok := latest[poster]; !ok {
+			if _, ok := latest["thumbnail\x00"+posterKey(i.FileName)]; !ok {
 				m.Issues = append(m.Issues, issue("missing_poster", fmt.Sprintf("item:%d", i.ID), posterKey(i.FileName), false))
-			} else {
-				used[poster] = true
 			}
 		}
 	}
@@ -639,7 +633,7 @@ func classify(m *Manifest) {
 		if p.CollectionID != nil && !collections[*p.CollectionID] {
 			m.Issues = append(m.Issues, issue("dangling_processing_collection", fmt.Sprintf("processing:%d", p.ID), fmt.Sprintf("collection %d is absent", *p.CollectionID), false))
 		}
-		reason := "archived historical processing row; never scheduled as a new upload"
+		reason := "historical processing row is not migrated and stays in the old installation; never scheduled as a new upload"
 		if _, ok := latest["library\x00"+p.LibraryFileName]; ok {
 			reason += "; final media exists"
 		} else if _, ok := latest["temporary\x00"+p.OriginalFileName]; ok {
@@ -649,13 +643,8 @@ func classify(m *Manifest) {
 		}
 		m.Issues = append(m.Issues, issue("processing_archive", fmt.Sprintf("processing:%d", p.ID), reason, false))
 	}
-	for _, o := range m.Objects {
-		if !o.DeleteMarker && (!o.Latest || !used[o.Bucket+"\x00"+o.Key]) {
-			m.Issues = append(m.Issues, issue("quarantined_object", o.Identity(), "preserved in archive and independent target quarantine", false))
-		}
-	}
-	if len(m.Inventory.Multipart) > 0 {
-		m.Issues = append(m.Issues, issue("source_multipart", "source", "uncommitted source multipart bytes are not retrievable as objects; retain native rollback snapshot", true))
+	if len(m.Multipart) > 0 {
+		m.Issues = append(m.Issues, issue("source_multipart", "source", "uncommitted source multipart uploads are not migrated; their bytes stay in the old installation", true))
 	}
 }
 func posterKey(key string) string {

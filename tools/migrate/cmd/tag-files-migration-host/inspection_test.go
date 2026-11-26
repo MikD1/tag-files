@@ -60,7 +60,7 @@ func TestDiscoveryRejectsUnrelatedSourceS3AndProject(t *testing.T) {
 		})
 	}
 }
-func TestRawRollbackRetainsFullSourceContainerConfiguration(t *testing.T) {
+func TestSmallRollbackRetainsFullSourceContainerConfiguration(t *testing.T) {
 	o, rows := fixture(t)
 	inspectFixture(t, &o, rows)
 	b, _ := os.ReadFile(o.Inspect)
@@ -75,7 +75,7 @@ func TestRawRollbackRetainsFullSourceContainerConfiguration(t *testing.T) {
 	if e := prepare(o); e != nil {
 		t.Fatal(e)
 	}
-	raw, _ := os.ReadFile(filepath.Join(o.State, "rollback", "containers.json"))
+	raw, _ := os.ReadFile(filepath.Join(o.State, "legacy-files", "containers.json"))
 	if !strings.Contains(string(raw), "RestartPolicy") {
 		t.Fatal("effective source Docker metadata lost")
 	}

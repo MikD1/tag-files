@@ -35,7 +35,6 @@ import (
 	"github.com/mikd1/tag-files/app/internal/testutil"
 )
 
-const largeCLIStorageImage = "sha256:70aa8659fd1622ffce9c39a65024c83b3619c248eb8a71c55ccc6af6f0e17ea5"
 const largeCLIBytes int64 = 2 << 30
 const largeCLIPartBytes int64 = 16 << 20
 const largeCLIRSSLimit int64 = 256 << 20 // Harness regression bound, not a product memory budget.
@@ -87,8 +86,8 @@ func largeFileHash(t testing.TB, path string) (int64, string) {
 }
 
 // A sparse local seed avoids a 2 GiB RAM allocation. Filesystem sparsity is
-// measured, not assumed. Every transfer, archive and verification reads all
-// actual bytes; each part has distinct position markers.
+// measured, not assumed. Every hash, transfer and read-back reads all actual
+// bytes; each part has distinct position markers.
 func largeSeed(t *testing.T, path string) (string, map[int]string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -124,21 +123,30 @@ func largeSeed(t *testing.T, path string) (string, map[int]string) {
 	return hex.EncodeToString(whole.Sum(nil)), parts
 }
 
-type largeTarget struct{ name, endpoint, access, secret string }
+type largeTarget struct{ name, endpoint, access, secret, image string }
 
-func largeStartTarget(t *testing.T, work string) largeTarget {
+// largeStorageImage resolves TAG_FILES_MIGRATE_STORAGE_IMAGE (a tag or an
+// image ID, see scripts/check-migration-large) to the exact local image ID
+// every target container of this run uses.
+func largeStorageImage(t *testing.T) string {
 	t.Helper()
-	image := os.Getenv("TAG_FILES_MIGRATE_STORAGE_IMAGE")
-	if image == "" {
-		image = largeCLIStorageImage
+	given := os.Getenv("TAG_FILES_MIGRATE_STORAGE_IMAGE")
+	if given == "" {
+		t.Fatal("set TAG_FILES_MIGRATE_STORAGE_IMAGE to a built owned-storage image; see scripts/check-migration-large")
 	}
-	if actual := testutil.Docker(t, "", "image", "inspect", "--format", "{{.Id}}", image); actual != largeCLIStorageImage {
-		t.Fatalf("large CLI target must be frozen image %s, got %s", largeCLIStorageImage, actual)
+	id := testutil.Docker(t, "", "image", "inspect", "--format", "{{.Id}}", given)
+	if !strings.HasPrefix(id, "sha256:") || (strings.HasPrefix(given, "sha256:") && id != given) {
+		t.Fatalf("large CLI target image %s resolved to %q", given, id)
 	}
-	f := largeTarget{name: "tag-files-migrate-large-" + domain.NewUUID(), access: domain.NewUUID(), secret: domain.NewUUID() + domain.NewUUID()}
+	return id
+}
+
+func largeStartTarget(t *testing.T, work, image string) largeTarget {
+	t.Helper()
+	f := largeTarget{name: "tag-files-migrate-large-" + domain.NewUUID(), access: domain.NewUUID(), secret: domain.NewUUID() + domain.NewUUID(), image: image}
 	testutil.Docker(t, "", "volume", "create", f.name)
 	t.Cleanup(func() { testutil.Docker(t, "", "volume", "rm", f.name) })
-	testutil.Docker(t, "", "create", "--name", f.name, "--mount", "type=volume,src="+f.name+",dst=/data", "-p", "127.0.0.1::8333", largeCLIStorageImage)
+	testutil.Docker(t, "", "create", "--name", f.name, "--mount", "type=volume,src="+f.name+",dst=/data", "-p", "127.0.0.1::8333", image)
 	t.Cleanup(func() { testutil.Docker(t, "", "rm", "-f", f.name) })
 	for filename, value := range map[string]string{"s3_access_key": f.access, "s3_secret_key": f.secret} {
 		path := filepath.Join(work, filename)
@@ -186,18 +194,40 @@ func (f largeTarget) client(t *testing.T) *objectstore.Client {
 	return c
 }
 
+// largeRequest is one object GET forwarded by a proxy, with the bytes the
+// proxy read from the backend for it.
+type largeRequest struct {
+	Stage  string `json:"stage"`
+	Side   string `json:"side"`
+	Path   string `json:"path"`
+	Range  string `json:"range,omitempty"`
+	Offset int64  `json:"offset"`
+	Bytes  int64  `json:"bytes"`
+}
+
 // The proxy preserves Host, Authorization, storage epoch/pair headers, bodies
-// and response proofs. Only the fourth UploadPart has a test-controlled gate.
+// and response proofs. The fourth UploadPart and one source GET have
+// test-controlled gates; object GET bytes are counted per request.
 type largeObservation struct {
 	mu       sync.Mutex
 	log      *json.Encoder
 	file     *os.File
+	stage    string
 	counts   map[int]int
 	gates    int
 	released [2]sync.Once
 	writeErr error
 	blocked  chan int
 	releases [2]chan struct{}
+	requests []*largeRequest
+	// The source gate holds one GET of sourceGatePath after sourceGateAfter
+	// bytes until sourceRelease is closed.
+	sourceGatePath  string
+	sourceGateAfter int64
+	sourceGateUsed  bool
+	sourceBlocked   chan struct{}
+	sourceRelease   chan struct{}
+	sourceReleased  sync.Once
 }
 
 func largeObserver(t *testing.T, root string) *largeObservation {
@@ -206,7 +236,7 @@ func largeObserver(t *testing.T, root string) *largeObservation {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := &largeObservation{file: f, log: json.NewEncoder(f), counts: map[int]int{}, blocked: make(chan int, 2), releases: [2]chan struct{}{make(chan struct{}), make(chan struct{})}}
+	o := &largeObservation{file: f, log: json.NewEncoder(f), counts: map[int]int{}, blocked: make(chan int, 2), releases: [2]chan struct{}{make(chan struct{}), make(chan struct{})}, sourceBlocked: make(chan struct{}, 1), sourceRelease: make(chan struct{})}
 	t.Cleanup(func() { f.Close() })
 	return o
 }
@@ -220,6 +250,64 @@ func (o *largeObservation) record(v any) {
 }
 
 func (o *largeObservation) release(gate int) { o.released[gate].Do(func() { close(o.releases[gate]) }) }
+func (o *largeObservation) releaseSource()   { o.sourceReleased.Do(func() { close(o.sourceRelease) }) }
+func (o *largeObservation) setStage(stage string) {
+	o.mu.Lock()
+	o.stage = stage
+	o.mu.Unlock()
+}
+
+// objectGET selects object reads: source GETs of bucket/key without
+// subresources, and target GETs of published media keys.
+func largeObjectGET(side string, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	q := r.URL.Query()
+	for _, sub := range []string{"tagging", "uploadId", "uploads", "acl", "versioning", "policy", "lifecycle", "encryption", "list-type", "versions"} {
+		if q.Has(sub) {
+			return false
+		}
+	}
+	if side == "target" {
+		return strings.HasPrefix(r.URL.Path, "/tag-files/primary/") || strings.HasPrefix(r.URL.Path, "/tag-files/previews/")
+	}
+	return strings.Contains(strings.TrimPrefix(r.URL.Path, "/"), "/")
+}
+
+type largeBody struct {
+	io.ReadCloser
+	o    *largeObservation
+	req  *largeRequest
+	gate bool
+	done <-chan struct{}
+}
+
+func (b *largeBody) Read(p []byte) (int, error) {
+	if b.gate {
+		b.o.mu.Lock()
+		left := b.o.sourceGateAfter - b.req.Bytes
+		b.o.mu.Unlock()
+		if left <= 0 {
+			b.gate = false
+			b.o.record(map[string]any{"time": now(), "side": "source", "event": "held_mid_stream", "path": b.req.Path, "bytes": b.req.Bytes})
+			b.o.sourceBlocked <- struct{}{}
+			select {
+			case <-b.o.sourceRelease:
+			case <-b.done:
+			}
+			return 0, fmt.Errorf("fixture interrupted source read")
+		}
+		if int64(len(p)) > left {
+			p = p[:left]
+		}
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.o.mu.Lock()
+	b.req.Bytes += int64(n)
+	b.o.mu.Unlock()
+	return n, err
+}
 
 func (o *largeObservation) proxy(t *testing.T, endpoint, side string) *httptest.Server {
 	t.Helper()
@@ -230,7 +318,25 @@ func (o *largeObservation) proxy(t *testing.T, endpoint, side string) *httptest.
 	p := httputil.NewSingleHostReverseProxy(u)
 	p.Transport = &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 8, ResponseHeaderTimeout: 10 * time.Minute}
 	p.ModifyResponse = func(r *http.Response) error {
-		o.record(map[string]any{"time": now(), "side": side, "event": "response", "method": r.Request.Method, "path": r.Request.URL.Path, "part": r.Request.URL.Query().Get("partNumber"), "status": r.StatusCode})
+		o.record(map[string]any{"time": now(), "side": side, "event": "response", "method": r.Request.Method, "path": r.Request.URL.Path, "part": r.Request.URL.Query().Get("partNumber"), "range": r.Request.Header.Get("Range"), "status": r.StatusCode})
+		if !largeObjectGET(side, r.Request) {
+			return nil
+		}
+		req := &largeRequest{Side: side, Path: r.Request.URL.Path, Range: r.Request.Header.Get("Range")}
+		if req.Range != "" {
+			if _, err := fmt.Sscanf(req.Range, "bytes=%d-", &req.Offset); err != nil {
+				return err
+			}
+		}
+		o.mu.Lock()
+		req.Stage = o.stage
+		o.requests = append(o.requests, req)
+		gate := side == "source" && !o.sourceGateUsed && o.sourceGatePath != "" && req.Path == o.sourceGatePath
+		if gate {
+			o.sourceGateUsed = true
+		}
+		o.mu.Unlock()
+		r.Body = &largeBody{ReadCloser: r.Body, o: o, req: req, gate: gate, done: r.Request.Context().Done()}
 		return nil
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -270,6 +376,17 @@ func (o *largeObservation) proxy(t *testing.T, endpoint, side string) *httptest.
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// snapshot returns a copy of the recorded object GETs.
+func (o *largeObservation) snapshot() []largeRequest {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]largeRequest, 0, len(o.requests))
+	for _, r := range o.requests {
+		out = append(out, *r)
+	}
+	return out
 }
 
 type largeStage struct {
@@ -383,7 +500,7 @@ func largeWaitCLI(t *testing.T, root string, p *largeProcess, killed bool) large
 	largeJSON(t, filepath.Join(root, p.result.Name+".json"), p.result)
 	if killed {
 		if p.err == nil || p.result.Signal != "killed" {
-			t.Fatalf("first copy did not end by SIGKILL: %+v error=%v", p.result, p.err)
+			t.Fatalf("CLI %s did not end by SIGKILL: %+v error=%v", p.result.Name, p.result, p.err)
 		}
 	} else if p.err != nil {
 		b, _ := os.ReadFile(filepath.Join(root, p.result.Name+".stderr"))
@@ -448,6 +565,17 @@ func largeInspectCheckpoint(t *testing.T, path string, target largeTarget, expec
 		t.Fatalf("authoritative native parts differ from immutable local ACK/bindings: local=%+v native=%+v error=%v", c.Parts, c.Native, err)
 	}
 	return c
+}
+
+func largeAwaitSourceGate(t *testing.T, observer *largeObservation, process *largeProcess) {
+	t.Helper()
+	select {
+	case <-observer.sourceBlocked:
+	case <-process.done:
+		t.Fatalf("auto exited before the hash pass gate: %v", process.err)
+	case <-time.After(12 * time.Minute):
+		t.Fatal("hash pass did not reach the gated source read")
+	}
 }
 
 func largeAwaitGate(t *testing.T, observer *largeObservation, process *largeProcess, expected int) {
@@ -548,7 +676,8 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", filepath.Join(work, "tmp"))
 	t.Setenv("TAG_FILES_INTEGRATION", "1")
-	evidence := map[string]any{"status": "running", "startedAt": now(), "sourceBackend": testutil.SeaweedImage, "targetImage": largeCLIStorageImage, "largeObjectBytes": largeCLIBytes, "partBytes": largeCLIPartBytes, "expectedParts": 128, "rssRegressionBoundBytes": largeCLIRSSLimit, "host": runtime.GOOS + "/" + runtime.GOARCH, "limits": "synthetic sparse-marker bytes; separate native SeaweedFS source, not actual MinIO; no video encoding, real library, 100GB sizing, Mac or physical durability claim"}
+	image := largeStorageImage(t)
+	evidence := map[string]any{"status": "running", "startedAt": now(), "sourceBackend": testutil.SeaweedImage, "targetImage": image, "largeObjectBytes": largeCLIBytes, "partBytes": largeCLIPartBytes, "expectedParts": 128, "rssRegressionBoundBytes": largeCLIRSSLimit, "host": runtime.GOOS + "/" + runtime.GOARCH, "limits": "synthetic sparse-marker bytes; separate native SeaweedFS source, not actual MinIO; no video encoding, real library, 100GB sizing, Mac or physical durability claim"}
 	defer func() {
 		evidence["seconds"] = time.Since(started).Seconds()
 		evidence["finishedAt"] = now()
@@ -608,7 +737,7 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	evidence["largeObjectSHA256"] = largeSHA
 	largeJSON(t, filepath.Join(root, "expected-part-sha256.json"), partHashes)
 	raw := testutil.StartStorage(t)
-	target := largeStartTarget(t, work)
+	target := largeStartTarget(t, work, image)
 	evidence["sourceNativeImageID"] = testutil.Docker(t, "", "inspect", "--format", "{{.Image}}", raw.Container)
 	evidence["ownedResources"] = map[string]string{"sourceContainer": raw.Container, "sourceVolume": raw.Volume, "targetContainer": target.name, "targetVolume": target.name}
 	disk := []map[string]any{}
@@ -617,7 +746,7 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 		if err := syscall.Statfs(root, &stat); err != nil {
 			t.Fatal(err)
 		}
-		entry := map[string]any{"stage": stage, "at": now(), "projectAvailableBytes": stat.Bavail * uint64(stat.Frsize), "sourceNativeAllocatedKiB": testutil.Docker(t, "", "exec", raw.Container, "du", "-sk", "/data"), "targetNativeAllocatedKiB": testutil.Docker(t, "", "exec", target.name, "du", "-sk", "/data"), "hostWorkAllocatedKiB": testutil.Docker(t, "", "run", "--rm", "--network", "none", "--mount", "type=bind,src="+work+",dst=/fixture,readonly", "--entrypoint", "/bin/busybox", largeCLIStorageImage, "du", "-sk", "/fixture")}
+		entry := map[string]any{"stage": stage, "at": now(), "projectAvailableBytes": stat.Bavail * uint64(stat.Frsize), "sourceNativeAllocatedKiB": testutil.Docker(t, "", "exec", raw.Container, "du", "-sk", "/data"), "targetNativeAllocatedKiB": testutil.Docker(t, "", "exec", target.name, "du", "-sk", "/data"), "hostWorkAllocatedKiB": testutil.Docker(t, "", "run", "--rm", "--network", "none", "--mount", "type=bind,src="+work+",dst=/fixture,readonly", "--entrypoint", "/bin/busybox", image, "du", "-sk", "/fixture")}
 		disk = append(disk, entry)
 		largeJSON(t, filepath.Join(root, "disk.json"), disk)
 	}
@@ -726,61 +855,145 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 		}
 		return path
 	}
-	archive, journal := filepath.Join(work, "archive"), filepath.Join(work, "journal", "migration.sqlite")
+	journal := filepath.Join(work, "journal", "migration.sqlite")
+	journalDir, catalogDir, notMigrated := filepath.Dir(journal), filepath.Join(work, "catalog"), filepath.Join(work, "not-migrated.jsonl")
 	config := filepath.Join(work, "config.json")
 	settings := map[string]any{
+		"FFprobe":  fakeFFprobe(t),
 		"Source":   map[string]any{"Endpoint": readonly.URL, "Region": "us-east-1", "Buckets": []string{"tag-files", "library", "temporary", "thumbnail", "history"}, "AccessKeyFile": secret("source_access", raw.AccessKey), "SecretKeyFile": secret("source_secret", raw.SecretKey)},
 		"Target":   map[string]any{"Endpoint": observedTarget.URL, "Region": "us-east-1", "AccessKeyFile": secret("target_access", target.access), "SecretKeyFile": secret("target_secret", target.secret)},
-		"Database": database, "Archive": archive, "SnapshotID": "synthetic-large-cli-frozen", "RollbackReference": "separate disposable native source volume retained through verification", "RollbackVerified": true, "ArchiveReserveBytes": 1,
-		"TargetMetadata": filepath.Join(work, "target"), "Journal": journal, "Budget": Budget{WritePeakBytes: 32 << 20, MetadataBytes: 16 << 20, ReserveBytes: 1}, "PartSize": largeCLIPartBytes, "SinglePutLimit": largeCLIPartBytes,
+		"Database": database, "Catalog": catalogDir, "NotMigrated": notMigrated, "SnapshotID": "synthetic-large-cli-frozen", "RollbackReference": "separate disposable native source volume retained through verification",
+		"TargetMetadata": filepath.Join(work, "target"), "Journal": journal, "Budget": Budget{}, "Exceptions": []Exception{}, "PartSize": largeCLIPartBytes, "SinglePutLimit": largeCLIPartBytes,
 	}
 	largeJSON(t, config, settings)
+	migrated := map[string]bool{}
+	for _, key := range []string{"library/unknown.bin", "library/text.txt", "library/image.jpg", "library/video.mp4", "library/audio.aac", "thumbnail/image.jpg", "thumbnail/video.jpg"} {
+		bucket, name, _ := strings.Cut(key, "/")
+		migrated[(SourceObject{Bucket: bucket, Key: name}).Identity()] = true
+	}
+	var planBytes int64
+	for id, object := range expected {
+		if migrated[id] {
+			planBytes += object.Size
+		}
+	}
 	stages := []largeStage{}
-	stages = append(stages, largeWaitCLI(t, root, largeStartCLI(t, root, binary, config, "scan", "scan"), false))
-	measureDisk("scan_archived")
-	// Decode only the small manifest; full archive hashing is streamed below.
-	manifestFile, err := os.Open(filepath.Join(archive, "manifest.json"))
+	run := func(stage string, killed bool) largeStage {
+		observer.setStage(stage)
+		result := largeWaitCLI(t, root, largeStartCLI(t, root, binary, config, stage, strings.SplitN(stage, "-", 2)[0]), killed)
+		stages = append(stages, result)
+		return result
+	}
+	// 1. Catalog: listing and HEAD only; no object bytes are read.
+	run("catalog", false)
+	measureDisk("catalog_read")
+	var summary map[string]any
+	if b, err := os.ReadFile(filepath.Join(root, "catalog.stdout")); err != nil || json.Unmarshal(b, &summary) != nil {
+		t.Fatalf("catalog summary: %s %v", b, err)
+	}
+	if summary["migratedObjects"] != float64(7) || summary["notMigratedObjects"] != float64(5) || summary["deleteMarkers"] != float64(1) || summary["sufficientSpace"] != true {
+		t.Fatalf("catalog summary differs from the seeded library: %+v", summary)
+	}
+	if reads := observer.snapshot(); len(reads) != 0 {
+		t.Fatalf("catalog read object bytes: %+v", reads)
+	}
+	largeCopy(t, notMigrated, filepath.Join(root, "not-migrated-at-catalog.jsonl"))
+	groups := map[string]string{}
+	listed, err := os.ReadFile(notMigrated)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var manifest Manifest
-	err = json.NewDecoder(io.LimitReader(manifestFile, 8<<20)).Decode(&manifest)
-	manifestFile.Close()
+	for _, line := range strings.Split(strings.TrimSpace(string(listed)), "\n") {
+		var entry NotMigratedLine
+		if err = json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatal(err)
+		}
+		// The group of a version follows the listing's IsLatest. SeaweedFS
+		// may still list one history version as latest beside its delete
+		// marker; it is then an orphan of an unknown bucket. Either way it
+		// is listed and not migrated.
+		if entry.Bucket == "history" && entry.Group == GroupOrphan {
+			entry.Group = GroupNoncurrentVersion
+		}
+		groups[entry.Bucket+"/"+entry.Key] += entry.Group + ";"
+	}
+	wantGroups := map[string]string{"temporary/still waiting.mov": "processing_original;", "library/orphan.bin-old": "orphan;", "library/orphan.bin-new": "orphan;", "history/猫/version.bin": "noncurrent_version;noncurrent_version;"}
+	if !reflect.DeepEqual(groups, wantGroups) {
+		t.Fatalf("not-migrated groups differ: %v", groups)
+	}
+	// 2. auto, interrupted during the hash pass: one source GET of the large
+	// object is held after 512 MiB, then the CLI is killed.
+	observer.mu.Lock()
+	observer.sourceGatePath, observer.sourceGateAfter = "/library/video.mp4", 512<<20
+	observer.mu.Unlock()
+	observer.setStage("auto-hash-interrupted")
+	hashing := largeStartCLI(t, root, binary, config, "auto-hash-interrupted", "auto")
+	largeAwaitSourceGate(t, observer, hashing)
+	checkpointed, err := os.ReadFile(filepath.Join(journalDir, "hashes.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(checkpointed), "\n"); n != 4 {
+		t.Fatalf("hash checkpoint before the large object has %d lines, want 4", n)
+	}
+	largeCopy(t, filepath.Join(journalDir, "hashes.jsonl"), filepath.Join(root, "hashes-before-kill.jsonl"))
+	measureDisk("hash_pass_held_mid_stream")
+	if err = hashing.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	stages = append(stages, largeWaitCLI(t, root, hashing, true))
+	observer.releaseSource()
+	if _, err = os.Stat(filepath.Join(journalDir, "manifest.json")); !os.IsNotExist(err) {
+		t.Fatal("manifest frozen before the hash pass finished")
+	}
+	// 3. auto, resumed hash pass, then interrupted during multipart copy
+	// after three durable part acknowledgements.
+	observer.setStage("auto-copy-interrupted")
+	first := largeStartCLI(t, root, binary, config, "auto-copy-interrupted", "auto")
+	largeAwaitGate(t, observer, first, 0)
+	checkpoint := largeInspectCheckpoint(t, journal, target, partHashes)
+	largeJSON(t, filepath.Join(root, "checkpoint-before-kill.json"), checkpoint)
+	frozen, err := LoadFrozen(journalDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	markers := 0
-	for _, o := range manifest.Objects {
+	for _, o := range frozen.Objects {
 		if o.DeleteMarker {
 			markers++
 			continue
 		}
 		want, ok := expected[o.Identity()]
-		if !ok || o.Size != want.Size || o.SHA256 != want.SHA256 || o.ContentType != want.ContentType || !equalMetadata(o.Metadata, want.Metadata) || !reflect.DeepEqual(o.Tags, want.Tags) {
-			t.Fatalf("archive source object differs from independently seeded expectation: %+v want %+v", o, want)
+		if !ok || o.Size != want.Size || o.ContentType != want.ContentType || !equalMetadata(o.Metadata, want.Metadata) || !reflect.DeepEqual(o.Tags, want.Tags) {
+			t.Fatalf("frozen source object differs from independently seeded expectation: %+v want %+v", o, want)
 		}
-		n, hash := largeFileHash(t, filepath.Join(archive, o.ArchivePath))
-		if n != want.Size || hash != want.SHA256 {
-			t.Fatal("independent full archive hash differs")
+		if migrated[o.Identity()] != (o.SHA256 != "") || (migrated[o.Identity()] && o.SHA256 != want.SHA256) {
+			t.Fatalf("frozen hash differs from the independent hash: %s %q", o.Name(), o.SHA256)
+		}
+		if o.Key == "video.mp4" {
+			for number, part := range o.PartSHA256 {
+				if partHashes[number+1] != part {
+					t.Fatalf("frozen part %d hash differs from the independent part hash", number+1)
+				}
+			}
 		}
 	}
-	if len(manifest.Objects) != len(expected)+1 || markers != 1 {
+	if len(frozen.Objects) != len(expected)+1 || markers != 1 {
 		t.Fatal("lost source objects/real version/delete marker")
 	}
 	for _, filename := range []string{"manifest.json", "rows.jsonl", "complete"} {
-		largeCopy(t, filepath.Join(archive, filename), filepath.Join(root, "archive-"+filename))
+		largeCopy(t, filepath.Join(catalogDir, filename), filepath.Join(root, "catalog-"+filename))
 	}
-	first := largeStartCLI(t, root, binary, config, "copy-interrupted", "copy")
-	largeAwaitGate(t, observer, first, 0)
-	checkpoint := largeInspectCheckpoint(t, journal, target, partHashes)
-	largeJSON(t, filepath.Join(root, "checkpoint-before-kill.json"), checkpoint)
+	largeCopy(t, filepath.Join(journalDir, "manifest.json"), filepath.Join(root, "frozen-manifest.json"))
 	measureDisk("three_durable_parts_before_SIGKILL")
 	if err = first.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	stages = append(stages, largeWaitCLI(t, root, first, true))
 	observer.release(0)
-	resumed := largeStartCLI(t, root, binary, config, "copy-resumed", "copy")
+	// 4. auto, resumed copy: acknowledged parts are never resent.
+	observer.setStage("auto-resumed")
+	resumed := largeStartCLI(t, root, binary, config, "auto-resumed", "auto")
 	largeAwaitGate(t, observer, resumed, 1)
 	after := largeInspectCheckpoint(t, journal, target, partHashes)
 	largeJSON(t, filepath.Join(root, "checkpoint-after-restart.json"), after)
@@ -796,43 +1009,98 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	observer.mu.Unlock()
 	observer.release(1)
 	stages = append(stages, largeWaitCLI(t, root, resumed, false))
-	measureDisk("resumed_copy_complete")
-	stages = append(stages, largeWaitCLI(t, root, largeStartCLI(t, root, binary, config, "verify", "verify"), false))
-	measureDisk("full_verify_complete")
+	measureDisk("resumed_copy_and_verification_complete")
+	// 5. auto again: verified objects are checked by HEAD only.
+	run("auto-replay", false)
 	largeJSON(t, filepath.Join(root, "stages.json"), stages)
-	output, err := os.Open(filepath.Join(root, "verify.stdout"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	requests := observer.snapshot()
+	largeJSON(t, filepath.Join(root, "object-gets.json"), requests)
 	var report Report
-	err = json.NewDecoder(io.LimitReader(output, 4<<20)).Decode(&report)
-	output.Close()
-	if err != nil {
-		t.Fatal(err)
+	for _, stage := range []string{"auto-resumed", "auto-replay"} {
+		output, err := os.Open(filepath.Join(root, stage+".stdout"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		report = Report{}
+		err = json.NewDecoder(io.LimitReader(output, 4<<20)).Decode(&report)
+		output.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCategories := []CategoryResult{{3, []int64{12, 13}, []int64{12, 13}}, {4, []int64{11, 12, 13, 14, 15}, []int64{11, 12, 13, 14, 15}}, {5, []int64{12}, []int64{12}}, {6, []int64{11, 12, 13, 14, 15}, []int64{11, 12, 13, 14, 15}}}
+		if !report.Complete || report.ObjectsVerified != len(migrated) || report.BytesVerified != planBytes || report.SourceObjectCount != len(migrated) || report.SourceBytes != planBytes || !reflect.DeepEqual(report.Categories, wantCategories) || len(report.Exceptions) != 0 {
+			t.Fatalf("%s report differs from independent expected totals/category ID sets: %+v", stage, report)
+		}
 	}
-	var total int64
-	for _, object := range expected {
-		total += object.Size
+	// Source reads: every migrated object is hashed once and copied once.
+	// Only the two interrupted reads add bytes: the held hash read, and the
+	// part of the killed copy read beyond the three acknowledged parts.
+	var sourceBytes, heldHash, killedCopy, targetBytes int64
+	sourceGETs := map[string]int{}
+	videoCopies := []largeRequest{}
+	for _, r := range requests {
+		if r.Side == "target" {
+			if r.Stage == "auto-replay" {
+				t.Errorf("replay read a verified target object: %+v", r)
+			}
+			targetBytes += r.Bytes
+			continue
+		}
+		sourceBytes += r.Bytes
+		sourceGETs[r.Path]++
+		if r.Stage == "catalog" || r.Stage == "auto-replay" {
+			t.Errorf("%s read source object bytes: %+v", r.Stage, r)
+		}
+		if r.Path == "/library/video.mp4" {
+			switch {
+			case r.Stage == "auto-hash-interrupted":
+				heldHash = r.Bytes
+			case r.Stage == "auto-copy-interrupted" && sourceGETs[r.Path] == 3:
+				killedCopy = r.Bytes
+			case r.Stage == "auto-resumed":
+				videoCopies = append(videoCopies, r)
+			}
+		}
 	}
-	wantCategories := []CategoryResult{{3, []int64{12, 13}, []int64{12, 13}}, {4, []int64{11, 12, 13, 14, 15}, []int64{11, 12, 13, 14, 15}}, {5, []int64{12}, []int64{12}}, {6, []int64{11, 12, 13, 14, 15}, []int64{11, 12, 13, 14, 15}}}
-	if !report.Complete || report.ObjectsVerified != len(expected) || report.BytesVerified != total || report.SourceObjectCount != len(expected) || report.SourceBytes != total || !reflect.DeepEqual(report.Categories, wantCategories) || len(report.Exceptions) != 0 {
-		t.Fatalf("CLI report differs from independent expected totals/category ID sets: %+v", report)
+	for path, count := range sourceGETs {
+		if count != map[bool]int{true: 4, false: 2}[path == "/library/video.mp4"] {
+			t.Errorf("source object %s read %d times; checkpointed or verified objects were read again", path, count)
+		}
 	}
-	largeCatalog(t, filepath.Join(work, "target", "library.sqlite"), filepath.Join(root, "catalog.json"))
+	if len(sourceGETs) != len(migrated) {
+		t.Errorf("source objects read: %v; only the %d migrated objects may be read", sourceGETs, len(migrated))
+	}
+	if heldHash != 512<<20 || killedCopy < 3*largeCLIPartBytes || len(videoCopies) != 1 || videoCopies[0].Offset != 3*largeCLIPartBytes || videoCopies[0].Bytes != largeCLIBytes-3*largeCLIPartBytes {
+		t.Fatalf("interrupted/ranged reads differ: held=%d killed=%d resumed=%+v", heldHash, killedCopy, videoCopies)
+	}
+	if bound := 2*planBytes + heldHash + (killedCopy - 3*largeCLIPartBytes); sourceBytes > bound {
+		t.Fatalf("source read %d bytes, bound %d (2 x %d plan bytes + interrupted reads)", sourceBytes, bound, planBytes)
+	}
+	// Each target object is read back once after its write; verification
+	// and replay use HEAD.
+	if targetBytes != planBytes {
+		t.Fatalf("target object reads %d bytes, want one read-back of %d plan bytes", targetBytes, planBytes)
+	}
+	evidence["sourceObjectGETBytes"], evidence["targetObjectGETBytes"], evidence["planBytes"] = sourceBytes, targetBytes, planBytes
+	evidence["heldHashReadBytes"], evidence["killedCopyReadBytes"] = heldHash, killedCopy
+	largeCatalog(t, filepath.Join(work, "target", "library.sqlite"), filepath.Join(root, "target-catalog.json"))
 	j := largeReadDB(t, journal)
-	rows, err := j.Query(`SELECT source_id,object_key,size,sha256,content_type,metadata_json,state FROM objects ORDER BY source_id`)
+	rows, err := j.Query(`SELECT source_id,object_key,size,sha256,content_type,metadata_json,etag,state FROM objects ORDER BY source_id`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetClient := target.client(t)
+	objects := 0
 	for rows.Next() {
 		var sourceID, key, sha, ct, metadataJSON, state string
+		var etag sql.NullString
 		var n int64
-		if err = rows.Scan(&sourceID, &key, &n, &sha, &ct, &metadataJSON, &state); err != nil {
+		if err = rows.Scan(&sourceID, &key, &n, &sha, &ct, &metadataJSON, &etag, &state); err != nil {
 			t.Fatal(err)
 		}
+		objects++
 		want, ok := expected[sourceID]
-		if !ok || n != want.Size || sha != want.SHA256 || ct != want.ContentType || state != "imported" {
+		if !ok || !migrated[sourceID] || n != want.Size || sha != want.SHA256 || ct != want.ContentType || state != "imported" || !etag.Valid {
 			t.Fatal("independent target mapping mismatch")
 		}
 		get, err := targetClient.Get(ctx, key, objectstore.GetOptions{})
@@ -842,14 +1110,23 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 		h := sha256.New()
 		actual, err := io.CopyBuffer(h, get.Body, make([]byte, 128<<10))
 		get.Body.Close()
-		if err != nil || actual != want.Size || hex.EncodeToString(h.Sum(nil)) != want.SHA256 || get.ContentType != want.ContentType || !equalMetadata(get.Metadata, want.Metadata) {
+		if err != nil || actual != want.Size || hex.EncodeToString(h.Sum(nil)) != want.SHA256 || get.ContentType != want.ContentType || !equalMetadata(get.Metadata, want.Metadata) || get.ETag != etag.String {
 			t.Fatalf("independent full target hash/metadata mismatch: key=%s error=%v", key, err)
 		}
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || objects != len(migrated) {
+		t.Fatalf("journal maps %d objects, want %d: %v", objects, len(migrated), err)
+	}
+	for _, prefix := range []string{"", "quarantine/"} {
+		page, err := targetClient.List(ctx, prefix, "", 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]int{"": len(migrated), "quarantine/": 0}[prefix]; len(page.Objects) != want {
+			t.Fatalf("target has %d objects under %q, want %d", len(page.Objects), prefix, want)
+		}
 	}
 	var ackCount int
 	if err = j.QueryRow(`SELECT count(*) FROM part_acknowledgements`).Scan(&ackCount); err != nil || ackCount != 128 {
@@ -880,14 +1157,14 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	if sourceDBHash != afterDBHash {
 		t.Fatal("frozen read-only source SQLite bytes changed")
 	}
-	for from, to := range map[string]string{database: "legacy.sqlite", filepath.Join(work, "target", "library.sqlite"): "target-library.sqlite", journal: "migration-journal.sqlite"} {
+	for from, to := range map[string]string{database: "legacy.sqlite", filepath.Join(work, "target", "library.sqlite"): "target-library.sqlite", journal: "migration-journal.sqlite", notMigrated: "not-migrated.jsonl", filepath.Join(journalDir, "plan.json"): "plan.json", filepath.Join(journalDir, "space.json"): "space.json"} {
 		largeCopy(t, from, filepath.Join(root, to))
 	}
 	// Checkpoint evidence above is authoritative even if WAL was nonempty when
 	// interrupted. The final CLI has closed/checkpointed its own SQLite stores.
-	evidence["stages"], evidence["verifiedObjects"], evidence["verifiedBytes"] = stages, len(expected), total
+	evidence["stages"], evidence["verifiedObjects"], evidence["verifiedBytes"] = stages, len(migrated), planBytes
 	evidence["retainedAcknowledgedParts"], evidence["forwardedParts"] = 3, counts
 	evidence["sourceMutationMethodsRejected"] = []string{"PUT", "POST", "DELETE", "PATCH"}
 	evidence["status"] = "passed"
-	t.Logf("real normal CLI scan/copy(SIGKILL)/resume/verify: %d objects / %d actual bytes, 128 unique 16MiB parts, 3 immutable native/local ACKs retained; %s", len(expected), total, time.Since(started))
+	t.Logf("real normal CLI catalog/auto(SIGKILL in hash pass)/auto(SIGKILL in copy)/auto/replay: %d objects / %d bytes, 128 unique 16MiB parts, 3 immutable native/local ACKs retained, source GET %d bytes, target GET %d bytes; %s", len(migrated), planBytes, sourceBytes, targetBytes, time.Since(started))
 }
