@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-11-25
 ---
@@ -42,7 +42,35 @@ The stopped old installation stays as the rollback point.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The migration now reads the stopped legacy MinIO in place and keeps no copy
+of the media. It needs about the size of the files to copy plus a reserve:
+about 117 GB for 100 GB of migrated files instead of about 511 GB. Each
+migrated file is read twice (hash, copy); final checks read nothing again.
+
+- `migrate.sh` starts the installed legacy MinIO image on the original storage
+  with the old container's user, entrypoint, command and `MINIO_*` settings,
+  on a temporary internal network. A watchdog stops it if the old installation
+  starts.
+- The catalog step runs before the target exists. It lists blocking issues,
+  writes `not-migrated.jsonl` (files that stay in the old installation, by
+  group) and checks free space; a shortage stops the run with required and
+  available bytes.
+- A checkpointed hash pass reads each migrated file once and freezes the
+  manifest. The copy then streams with bounded buffers and a full read-back
+  after each write. Interrupted runs resume without `.attempt-NNN`; verified
+  objects are not uploaded again.
+- Changes to the legacy database or a migrated file refuse; other changes give
+  warnings. The quarantine and the manual `scan`/`copy`/`verify`/`probe`
+  commands are gone. Old-format migration state is refused.
+- Rollback is starting the old installation; only a small copy of the
+  database, deployment files and credentials is kept.
+
+Decisions made along the way are in the Log, notably: HEAD plus the ETag
+recorded at read-back for final checks; a migrated object that stops being the
+latest version refuses; `unknown_thumbnail_status` with `archive_only` now
+leaves the row in the old installation; a failed probe is retried on rerun.
+`7dzq` (portable `check-migration-large`) was done here. Follow-up: `dcc5`
+(progress output and the count report) builds on this.
 
 ---
 
@@ -263,10 +291,10 @@ available. Keep the per-object budget gate.
 - [x] `migrate.sh`: temporary network and MinIO on original data, watchdog, catalog before target
 - [x] `scripts/test_migrate_host.py` and host Go tests
 - [x] Rehearsal `scripts/test_migrate.py` adapted and passing
-- [ ] `scripts/check` passes; large migration check passes
+- [x] `scripts/check` passes; large migration check passes
 - [x] Docs: migration, operations, development, decisions, C4
-- [ ] Independent review, fixes
-- [ ] Close task
+- [x] Independent review, fixes
+- [x] Close task
 
 ## Log
 
@@ -310,3 +338,19 @@ available. Keep the per-object budget gate.
   `archive_only` decision leaves the row and its files in the old installation,
   like every other row that is not migrated. Before, the row was imported
   without a poster. Cost if wrong: such rows need a manual re-upload.
+- Review (fresh-context subagent, diff vs Spec): nothing high-severity.
+  Fixed: the watchdog and `cleanup` retry stopping the temporary MinIO until
+  it is confirmed stopped, and `cleanup` prints a `docker stop` warning if it
+  cannot confirm it (daemon restart with live-restore); network removal waits
+  for auto-removed endpoints; rollback docs say to check that no
+  `<project>-source-minio` runs; `SinglePutLimit` must be within 1 byte and the
+  part size, checked before the journal opens; a failed ffprobe result is
+  probed again on rerun (only those objects are read again) instead of being
+  reused; two doc sentences corrected; the free-space rehearsal is its own test
+  so its skip on hosts with a large `/dev/shm` hides nothing else.
+- Review, accepted: two concurrent migrations of the same `SOURCE_DIR` into
+  different targets could both start a temporary MinIO; each run's next
+  `verify-source`, right after MinIO readiness, refuses the other's container.
+  Cost if wrong: two MinIO processes for a few seconds during an operator error.
+- Review, partly accepted: the free-space line names the container path
+  `/work/journal`; the catalog failure message adds the host path.
