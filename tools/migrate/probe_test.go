@@ -73,9 +73,10 @@ func TestHashPassProbeReportsCorruptBytesWithoutChangingSource(t *testing.T) {
 			t.Fatal("probe changed source bytes")
 		}
 	}
-	// The failed result is checkpointed: a rerun does not read the bytes again.
+	// A failed probe is not reused: a rerun reads and probes only the two
+	// unopenable objects again, never the other checkpointed objects.
 	reads := s.reads
-	if _, again, e := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: "ffprobe"}, f.catalogManifest, s); e != nil || again.Complete || s.reads != reads {
-		t.Fatalf("rerun reread checkpointed objects: reads %d -> %d, %v", reads, s.reads, e)
+	if _, again, e := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: "ffprobe"}, f.catalogManifest, s); e != nil || again.Complete || s.reads != reads+2 {
+		t.Fatalf("rerun reads %d -> %d, want only the 2 failed probes again: %v", reads, s.reads, e)
 	}
 }

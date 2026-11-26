@@ -85,7 +85,8 @@ free space of the new storage is checked again before each object.
 The script starts the installed legacy MinIO image on the original storage, as
 the old installation does on every start: with the old container's user,
 entrypoint, command and `MINIO_*` settings, a read-only root filesystem, no
-published ports and only a temporary internal network. MinIO writes only its own
+published ports and only internal networks: a temporary one, and the new
+installation's library network once its storage runs. MinIO writes only its own
 service files under `.minio.sys`. The migration reads listings and object bytes
 through it and changes no object. Each migrated file is read once to hash it and
 once per item that uses it to copy it.
@@ -105,6 +106,12 @@ the script checks the old containers every 3 seconds. If one runs or cannot be
 inspected, the script stops the temporary MinIO and the run fails. Stop the old
 installation again with `docker compose stop` in `SOURCE_DIR` and rerun the
 same command.
+
+The script stops the temporary MinIO, `<project>-source-minio`, whenever it
+exits; if it cannot confirm the stop, it prints a warning with the
+`docker stop` command. If the script was killed without a chance to clean up,
+check with `docker ps` that no `<project>-source-minio` container runs before
+starting the old installation, and stop it first.
 
 ## Files that are not migrated
 
@@ -154,8 +161,9 @@ verified in the new storage are checked by HEAD and not uploaded again.
   catalog. After that, a migrated object that is missing, changed, no longer the
   latest version or has other bytes than recorded refuses, naming the object.
 - Changes to objects that are not migrated, to uncommitted uploads or to bucket
-  settings give warnings, saved in `journal/source-warnings.json`, as do changed
-  storage files outside `.minio.sys`.
+  settings give warnings, saved in `journal/source-warnings.json`. Changed
+  storage files outside `.minio.sys` give warnings saved in
+  `storage-changes.json`.
 - Changed operation settings, recreated source containers or unrelated target
   data refuse.
 
@@ -199,7 +207,8 @@ accepted as `missing_media`.
 
 The stopped old installation is the rollback point; the migration changes
 nothing in it except MinIO's own service files. To return to it, stop the new
-services (`docker compose stop` in `TARGET_DIR`) and start the old installation
+services (`docker compose stop` in `TARGET_DIR`), check that no
+`<project>-source-minio` container runs, and start the old installation
 (`docker compose start` in `SOURCE_DIR`). After new writes, preserve the complete
 new metadata/storage pair first: returning to the old installation loses those
 changes. See [backups and restore](README.md#backups-and-restore). If the old

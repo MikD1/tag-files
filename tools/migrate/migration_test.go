@@ -914,3 +914,27 @@ func TestVerifyRejectsRuntimeStateOutsideImportedCatalog(t *testing.T) {
 		t.Fatal("unexpected runtime receipt outside migrated state was accepted")
 	}
 }
+
+// The single-put buffer is bounded by the part size; other limits refuse
+// before the journal or the target is touched.
+func TestSinglePutLimitIsBoundedByPartSize(t *testing.T) {
+	m, s, journal := scanned(t)
+	db, e := store.Open(ctx, filepath.Join(t.TempDir(), "target"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	for _, limit := range []int64{-1, m.PartSize + 1} {
+		d := newDestination()
+		cfg := ApplyConfig{Journal: journal, TargetID: "fixture-target", SinglePutLimit: limit, Budget: Budget{WritePeakBytes: 1, MetadataBytes: 1, ReserveBytes: 1}, Capacity: ample}
+		if e = Apply(ctx, cfg, m, s, db, d); e == nil || !strings.Contains(e.Error(), "single put limit") {
+			t.Fatalf("limit %d: got %v", limit, e)
+		}
+		if d.puts != 0 || len(d.data) != 0 {
+			t.Fatalf("limit %d wrote to the target", limit)
+		}
+		if _, statErr := os.Stat(journal); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("limit %d opened the journal: %v", limit, statErr)
+		}
+	}
+}

@@ -173,10 +173,34 @@ stop_owned() {
     own=$(docker ps -aq --filter "name=^/$1$" --filter "label=tag-files.migration.operation=$OPERATION_ID") || return 1
     if [ -n "$own" ]; then docker stop --time 30 "$own" >/dev/null; fi
 }
+# The owned container runs, or Docker cannot tell (for example during a daemon
+# restart); either way it must not be trusted to be stopped.
+owned_running() {
+    own=$(docker ps -q --filter "name=^/$1$" --filter "label=tag-files.migration.operation=$OPERATION_ID" 2>/dev/null) || return 0
+    [ -n "$own" ]
+}
+# Stop an owned container and confirm it no longer runs, retrying about every
+# 2 seconds up to $2 times, so a daemon restart cannot leave it running.
+stop_until_stopped() {
+    [ -n "$OPERATION_ID" ] || return 0
+    tries=0
+    while owned_running "$1"; do
+        [ "$tries" -lt "$2" ] || return 1
+        stop_owned "$1" >/dev/null 2>&1 || sleep 2
+        tries=$((tries + 1))
+    done
+}
 # Remove only the temporary network this run created or verified by its label.
+# Auto-removed containers can still hold an endpoint for a moment after stopping.
 remove_network() {
     [ "$network_owned" = yes ] || return 0
-    docker network rm "$migration_network" >/dev/null || return 1
+    tries=0
+    while docker network inspect "$migration_network" >/dev/null 2>&1; do
+        docker network rm "$migration_network" >/dev/null 2>&1 && break
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || return 1
+        sleep 1
+    done
     network_owned=no
 }
 # The watchdog runs while the temporary MinIO serves the original storage. Two
@@ -194,7 +218,8 @@ start_watchdog() {
             case "$states" in 'false false false
 false false false') continue ;; esac
             { : > "$work/watchdog-tripped"; } || :
-            stop_owned "$project-source-minio" || :
+            # Keep trying until the temporary MinIO is confirmed stopped.
+            until stop_until_stopped "$project-source-minio" 30; do :; done
             stop_owned "$project-migrate-run" || :
             exit 0
         done
@@ -221,12 +246,18 @@ cleanup() {
     status=$?
     trap - 0 HUP INT TERM
     stop_watchdog
+    minio_left=no
+    stop_until_stopped "$project-source-minio" 60 || minio_left=yes
     stop_owned "$project-migrate-run" 2>/dev/null || :
-    stop_owned "$project-source-minio" 2>/dev/null || :
     remove_network 2>/dev/null || :
     if [ "$storage_started" = yes ]; then compose stop -t 120 storage >/dev/null 2>&1 || :; fi
     rm "$lock/pid" 2>/dev/null || :
     rmdir "$lock" 2>/dev/null || :
+    if [ "$minio_left" = yes ]; then
+        printf 'Tag Files migration: warning: the temporary MinIO %s may still be running on the original storage.\n' "$project-source-minio" >&2
+        printf 'Stop it with "docker stop %s" before starting the old installation.\n' "$project-source-minio" >&2
+        [ "$status" -ne 0 ] || status=1
+    fi
     if [ "$status" -ne 0 ]; then
         if watchdog_tripped; then report_watchdog; fi
         printf 'Migration state retained at: %s\nMigration did not start the target application.\n' "$work" >&2
@@ -468,7 +499,7 @@ check_watchdog
 inspect_all
 native_helper verify-source || fail 'source changed during migration'
 check_watchdog
-stop_owned "$project-source-minio" || fail 'cannot stop temporary source MinIO'
+stop_until_stopped "$project-source-minio" 30 || fail 'cannot stop temporary source MinIO'
 stop_watchdog
 check_watchdog
 remove_network || printf 'Tag Files migration: warning: cannot remove the temporary network %s\n' "$migration_network" >&2

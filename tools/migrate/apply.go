@@ -334,10 +334,26 @@ func checkedManifest(c ApplyConfig, m *Manifest) error {
 	if partSizeOrDefault(c.PartSize) != m.PartSize {
 		return fmt.Errorf("copy part size %d differs from the hash pass part size %d", partSizeOrDefault(c.PartSize), m.PartSize)
 	}
+	if _, e := singlePutLimit(c, m); e != nil {
+		return e
+	}
 	if _, e := resolve(m, c.Exceptions); e != nil {
 		return e
 	}
 	return refuseUnknownSchema(m)
+}
+
+// singlePutLimit bounds the one buffer a single put is read into by the part
+// size, which also sizes the multipart buffer.
+func singlePutLimit(c ApplyConfig, m *Manifest) (int64, error) {
+	limit := c.SinglePutLimit
+	if limit == 0 {
+		limit = min(16<<20, m.PartSize)
+	}
+	if limit < 1 || limit > m.PartSize {
+		return 0, fmt.Errorf("single put limit %d must be between 1 byte and the part size %d", limit, m.PartSize)
+	}
+	return limit, nil
 }
 
 func warningsPath(c ApplyConfig) string {
@@ -419,9 +435,9 @@ func Apply(ctx context.Context, c ApplyConfig, m *Manifest, s Source, db *store.
 	if e = gate(remaining, pending); e != nil {
 		return e
 	}
-	limit := c.SinglePutLimit
-	if limit == 0 {
-		limit = 16 << 20
+	limit, e := singlePutLimit(c, m)
+	if e != nil {
+		return e
 	}
 	var buffer []byte // One bounded part or single-put buffer, reused.
 	for _, p := range plans {

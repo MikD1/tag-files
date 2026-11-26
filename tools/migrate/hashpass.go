@@ -248,7 +248,9 @@ func Freeze(ctx context.Context, c FreezeConfig, catalog *Manifest, s Source) (*
 		if e = ctx.Err(); e != nil {
 			return nil, report, e
 		}
-		if r, ok := checkpoint.records[hashKey(o, partSize)]; ok && (!needProbe[o.Identity()] || r.Probe != nil) {
+		// A failed probe is not reused: a rerun reads that object again, so a
+		// one-off ffprobe failure does not repeat on every rerun.
+		if r, ok := checkpoint.records[hashKey(o, partSize)]; ok && (!needProbe[o.Identity()] || r.Probe != nil && r.Probe.Openable) {
 			results[o.Identity()] = r
 			continue
 		}

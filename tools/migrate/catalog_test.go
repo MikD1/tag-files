@@ -457,3 +457,43 @@ func TestLifecycleBucketsAreNamedAndConfigurationChangesWarn(t *testing.T) {
 		t.Fatalf("configuration changes not reported: %v", warnings)
 	}
 }
+
+// A failed probe is not reused from the checkpoint: a rerun reads and probes
+// that object again, while every other checkpointed object stays unread.
+func TestFailedProbeIsRetriedOnRerun(t *testing.T) {
+	f := catalogFixture(t, legacyFixture(t), fixtureSource(), "probe-retry")
+	failing := filepath.Join(t.TempDir(), "ffprobe")
+	script := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo 'ffprobe version fixture'; exit 0; fi\n" +
+		"echo '{\"streams\":[{\"index\":0,\"codec_type\":\"audio\"}]}'\n"
+	if err := os.WriteFile(failing, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, report, err := Freeze(ctx, FreezeConfig{Dir: f.dir, FFprobe: failing}, f.catalogManifest, f.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := map[string]bool{}
+	for _, r := range report.Results {
+		if !r.Openable {
+			failed[r.SourceID] = true
+		}
+	}
+	if len(failed) == 0 {
+		t.Fatal("fixture probe did not fail")
+	}
+	f.s.opens = nil
+	f.freeze(t, 0)
+	if len(f.s.opens) != len(failed) {
+		t.Fatalf("rerun opened %d objects, want only the %d with a failed probe", len(f.s.opens), len(failed))
+	}
+	for _, o := range f.s.opens {
+		if !failed[o.ID] {
+			t.Fatalf("object %s with a successful probe was read again", o.ID)
+		}
+	}
+	for _, r := range f.probe.Results {
+		if !r.Openable {
+			t.Fatalf("probe still failed after the rerun: %+v", r)
+		}
+	}
+}

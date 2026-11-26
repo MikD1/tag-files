@@ -702,7 +702,7 @@ class MigrationIntegration(unittest.TestCase):
         env.write_text(f'SOURCE_DIR={self.source}\nTARGET_DIR={target}\n')
         return target, state, env
 
-    def test_refuses_old_format_writers_collisions_and_insufficient_space(self):
+    def test_refuses_old_format_writers_and_collisions(self):
         self.create_source()
         for name, rollback in (('old-rollback', True), ('old-format-1', False)):
             target, state, env = self.old_format_state(name, rollback)
@@ -767,11 +767,14 @@ class MigrationIntegration(unittest.TestCase):
         self.assert_no_target()
         self.assert_source_unchanged()
         self.assert_no_credentials()
+
+    def test_insufficient_free_space_stops_after_catalog(self):
         # An actual small filesystem: the catalog is read, then the run stops
         # with required and available space before any target exists.
         small = Path('/dev/shm')
         if not small.is_dir() or os.statvfs(small).f_bavail * os.statvfs(small).f_frsize >= 10_000_000_000:
             self.skipTest('no filesystem smaller than the 10 GB reserve for the free-space check')
+        self.create_source()
         temporary = tempfile.mkdtemp(prefix='tag-files-migration-space-', dir=small)
         self.extra_targets.append(Path(temporary))
         destination = Path(temporary) / 'new'

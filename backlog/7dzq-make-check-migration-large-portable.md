@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p3  # p1 (high) | p2 | p3 (low)
 created: 2026-11-24
 ---
@@ -15,7 +15,11 @@ The large migration check hard-codes one storage image ID, so it probably runs o
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Done on the sbvb branch. `scripts/check-migration-large` takes the target
+image from `TAG_FILES_MIGRATE_STORAGE_IMAGE`, by default the local tag
+`tag-files-storage:local-check`, resolves it to an image ID once, and the test
+pins every container to that ID. The checks table in
+`docs/operations/development.md` names the variable and its default.
 
 ---
 
