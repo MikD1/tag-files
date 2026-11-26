@@ -421,6 +421,9 @@ func readModel(ctx context.Context, db *sql.DB) (Model, []Issue, error) {
 			issues = append(issues, issue("invalid_row", fmt.Sprintf("item:%d", i.ID), "out-of-range ID/scalar or unknown media kind", true))
 		}
 		if i.ThumbnailStatus != "NotGenerated" && i.ThumbnailStatus != "Generated" && i.ThumbnailStatus != "Failed" {
+			// The accepted decision is archive_only: the row and its files stay in
+			// the old installation, like every other row that is not migrated.
+			i.Valid = false
 			issues = append(issues, issue("unknown_thumbnail_status", fmt.Sprintf("item:%d", i.ID), i.ThumbnailStatus, true))
 		}
 		model.Items = append(model.Items, i)

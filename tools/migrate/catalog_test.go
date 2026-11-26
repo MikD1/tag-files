@@ -134,6 +134,37 @@ func TestNotMigratedGroupsAndNoQuarantine(t *testing.T) {
 	}
 }
 
+// An unknown thumbnail status is accepted only as archive_only, so the row and
+// its files are not migrated, as for every other invalid row.
+func TestUnknownThumbnailStatusRowIsNotMigrated(t *testing.T) {
+	p := legacyFixture(t)
+	db, _ := sql.Open("sqlite3", p)
+	_, err := db.Exec(`UPDATE LibraryItems SET ThumbnailStatus='Pending' WHERE Id=15`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := fixtureSource()
+	f := catalogFixture(t, p, s, "unknown-thumbnail")
+	blocking := false
+	for _, i := range f.catalogManifest.Issues {
+		blocking = blocking || i.Code == "unknown_thumbnail_status" && i.Entity == "item:15" && i.Blocking
+	}
+	if !blocking {
+		t.Fatal("unknown thumbnail status must remain a blocking issue")
+	}
+	for _, u := range objectUses(f.catalogManifest) {
+		if u.Object.Bucket == "library" && u.Object.Key == "audio.aac" && (u.Migrated() || u.Group != GroupNotMigratedRow || u.Row != "item:15") {
+			t.Fatalf("file of the unknown-status row: migrated=%v group=%s row=%s", u.Migrated(), u.Group, u.Row)
+		}
+		for _, plan := range u.Plans {
+			if plan.Item == 15 {
+				t.Fatal("row with an unknown thumbnail status was planned")
+			}
+		}
+	}
+}
+
 // Source reads stay within 2 × the migrated plan bytes: one hash read per
 // unique object plus one read per copy, with two items sharing one file and
 // one multipart object.
