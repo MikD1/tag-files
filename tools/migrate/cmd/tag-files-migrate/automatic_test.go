@@ -195,7 +195,7 @@ func TestCatalogCannotRestartAfterCopyWithoutFrozenManifest(t *testing.T) {
 	}
 	defer state.close()
 	state.CopyStarted = true
-	if _, _, err = ensureCatalog(context.Background(), s, state, nil); err == nil || !strings.Contains(err.Error(), "resume refused") {
+	if _, err = ensureCatalog(context.Background(), s, state, nil); err == nil || !strings.Contains(err.Error(), "resume refused") {
 		t.Fatalf("catalog restarted after copying began: %v", err)
 	}
 }
@@ -332,7 +332,8 @@ func TestCatalogCommandStopsOnInsufficientSpaceBeforeTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	summary, err := runCatalog(context.Background(), config, s, source)
+	var output bytes.Buffer
+	err := runCatalog(context.Background(), config, s, source, &output)
 	if root {
 		// The container runs as root; every output inherits the work owner.
 		walkErr := filepath.WalkDir(work, func(path string, _ fs.DirEntry, err error) error {
@@ -355,8 +356,21 @@ func TestCatalogCommandStopsOnInsufficientSpaceBeforeTarget(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "insufficient free space") || !strings.Contains(err.Error(), "required") || !strings.Contains(err.Error(), "available") {
 		t.Fatalf("insufficient space did not stop the catalog: %v", err)
 	}
-	if summary == nil || summary.SufficientSpace || summary.RequiredBytes <= summary.AvailableBytes || summary.MigratedBytes != 1<<50 || summary.NotMigratedObjects != 1 {
-		t.Fatalf("catalog summary differs: %+v", summary)
+	for _, want := range []string{"Migration plan", "Items: 1 old, 1 to migrate (including 0 without media, missing_media), 0 not migrated (archive_only)", "Old catalog: tags 0, item-tag links 0, collections 0, categories 0", "Media to copy: files 1, bytes 1125899906842624", "Not migrated: objects 1, bytes 7", "orphan: objects 1, bytes 7", "free space on", "Source issues: 0"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("missing %q in %s", want, &output)
+		}
+	}
+	var space migrate.Space
+	var plan migrate.PlanSummary
+	for file, result := range map[string]any{"plan.json": &plan, "space.json": &space} {
+		data, e := os.ReadFile(filepath.Join(filepath.Dir(s.Journal), file))
+		if e != nil || json.Unmarshal(data, result) != nil {
+			t.Fatalf("unable to read %s: %v", file, e)
+		}
+	}
+	if space.Sufficient || space.RequiredBytes <= space.AvailableBytes || plan.Migrated.SourceBytes != 1<<50 || plan.NotMigrated.Objects != 1 {
+		t.Fatalf("plan or space differs: %+v %+v", plan, space)
 	}
 	if source.opens != 0 {
 		t.Fatal("catalog read object bytes")
@@ -375,7 +389,7 @@ func TestCatalogCommandStopsOnInsufficientSpaceBeforeTarget(t *testing.T) {
 		t.Fatalf("not-migrated list missing: %s %v", b, err)
 	}
 	var record automaticRecord
-	if err = privateJSON(filepath.Join(dir, "automatic.json"), &record); err != nil || record.Stage != stageCataloged || record.CopyStarted || record.RunID != summary.RunID {
+	if err = privateJSON(filepath.Join(dir, "automatic.json"), &record); err != nil || record.Stage != stageCataloged || record.CopyStarted || record.RunID != plan.RunID {
 		t.Fatalf("catalog stage not recorded: %+v %v", record, err)
 	}
 	if _, err = os.Stat(s.Journal); !errors.Is(err, os.ErrNotExist) {
@@ -386,8 +400,90 @@ func TestCatalogCommandStopsOnInsufficientSpaceBeforeTarget(t *testing.T) {
 		t.Fatalf("catalog did not persist its configuration: %+v %v", persisted, err)
 	}
 	// A rerun reuses the unchanged catalog.
-	again, err := runCatalog(context.Background(), config, persisted, source)
-	if again == nil || again.RunID != summary.RunID || !strings.Contains(err.Error(), "insufficient free space") {
-		t.Fatalf("unchanged catalog was rebuilt or the space check was skipped: %+v %v", again, err)
+	err = runCatalog(context.Background(), config, persisted, source, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "insufficient free space") {
+		t.Fatalf("catalog retry skipped the space check: %v", err)
+	}
+	if err := privateJSON(filepath.Join(dir, "automatic.json"), &record); err != nil || record.RunID != plan.RunID {
+		t.Fatalf("unchanged catalog rebuilt: %+v %v", record, err)
+	}
+}
+
+func TestPlanExplainsProposedLossesAndHostPaths(t *testing.T) {
+	t.Setenv("TAG_FILES_MIGRATION_STATE_PATH", "/library/state")
+	m := &migrate.Manifest{
+		Model:               migrate.Model{Items: []migrate.Item{{Valid: true}, {Valid: true, OriginalAvailability: "missing_primary"}, {Valid: false}}},
+		BucketConfiguration: map[string]string{"library/lifecycle": "configured"},
+		Issues:              []migrate.Issue{{Code: "missing_primary", Blocking: true}},
+	}
+	out := formatPlan("/work/config.json", settings{Journal: "/work/journal/migration.sqlite"}, &catalogResult{manifest: m, plan: migrate.Plan(m)}, &migrate.Space{Filesystem: "/work/journal"}, migrate.ErrUnresolved)
+	for _, want := range []string{"3 old, 2 to migrate (including 1 without media, missing_media), 1 not migrated (archive_only)", "Source issues: 1 (requiring explicit decisions: 1)", "Review /library/state/journal/source-issues.json", "/library/state/config.json, then rerun", "free space on /library/state/journal", "Warning: bucket library has lifecycle rules"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
+func TestVerificationErrorReportsOnlyThisAttemptsCounts(t *testing.T) {
+	dir := t.TempDir()
+	mismatch := errors.New("Tags MISMATCH")
+	counts := &migrate.CountReport{Rows: []migrate.CountRow{{Name: "Tags", Old: 2, New: 1, Status: "MISMATCH"}}}
+	err := saveVerification(dir, migrate.Report{Counts: counts, RunID: "run"}, mismatch)
+	var saved verificationWithReport
+	if !errors.As(err, &saved) || !errors.Is(err, mismatch) {
+		t.Fatalf("mismatch discarded: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "automatic-result.json"))
+	var result migrate.Report
+	if err != nil || json.Unmarshal(b, &result) != nil || result.Complete || result.Counts == nil || result.Counts.Rows[0].Status != "MISMATCH" {
+		t.Fatalf("incomplete report: %s %v", b, err)
+	}
+	// A later failure before counting must not advertise that stale table.
+	err = saveVerification(dir, migrate.Report{}, context.Canceled)
+	if !errors.Is(err, context.Canceled) || errors.As(err, &saved) {
+		t.Fatalf("stale report was advertised: %v", err)
+	}
+}
+
+func TestPlanRefusesUnknownSchemaWithoutAskingForAnException(t *testing.T) {
+	m := &migrate.Manifest{Issues: []migrate.Issue{{Code: "unknown_schema", Blocking: true}, {Code: "missing_primary", Blocking: true}, {Code: "missing_poster"}}}
+	err := migrate.ValidateExceptions(m, nil)
+	if err == nil || !strings.Contains(err.Error(), "matching reviewed migration release") {
+		t.Fatalf("schema refusal: %v", err)
+	}
+	plan := formatPlan("/work/config.json", settings{Journal: "/work/journal/migration.sqlite"}, &catalogResult{manifest: m, plan: migrate.Plan(m)}, nil, err)
+	if !strings.Contains(plan, "Source issues: 3 (requiring explicit decisions: 1)") || !strings.Contains(plan, "Review /work/journal/source-issues.json and use a migration release that supports this schema") || strings.Contains(plan, "record supported decisions") {
+		t.Fatal(plan)
+	}
+}
+
+func TestTerminalOutputUsesNativeDescriptorAndDockerOverride(t *testing.T) {
+	t.Setenv("TAG_FILES_MIGRATION_TTY", "")
+	pipe, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	defer writer.Close()
+	if terminalOutput(writer) {
+		t.Fatal("pipe detected as terminal")
+	}
+	t.Setenv("TAG_FILES_MIGRATION_TTY", "1")
+	if !terminalOutput(writer) {
+		t.Fatal("Docker lost the host terminal mode")
+	}
+
+	tty, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skipf("pseudo-terminal unavailable: %v", err)
+	}
+	defer tty.Close()
+	t.Setenv("TAG_FILES_MIGRATION_TTY", "")
+	if !terminalOutput(tty) {
+		t.Fatal("native terminal detected as redirected output")
+	}
+	t.Setenv("TAG_FILES_MIGRATION_TTY", "0")
+	if terminalOutput(tty) {
+		t.Fatal("explicit line mode was ignored")
 	}
 }

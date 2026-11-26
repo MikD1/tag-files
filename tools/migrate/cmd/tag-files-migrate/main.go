@@ -197,19 +197,9 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("migration requires an explicit snapshot ID and rollback reference")
 	}
 	if command == "catalog" {
-		summary, err := runCatalog(ctx, *config, s, nil)
-		if summary != nil {
-			if outputErr := json.NewEncoder(os.Stdout).Encode(summary); outputErr != nil {
-				return errors.Join(err, outputErr)
-			}
-		}
-		return err
+		return runCatalog(ctx, *config, s, nil, os.Stderr)
 	}
-	report, err := runAutomatic(ctx, *config, s)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(report)
+	return runAutomatic(ctx, *config, s)
 }
 
 // target is the bound destination library opened for one auto run.
@@ -298,6 +288,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "migration interrupted at durable checkpoint")
 		} else {
 			fmt.Fprintln(os.Stderr, e)
+		}
+		var saved verificationWithReport
+		if errors.As(e, &saved) {
+			os.Exit(2)
 		}
 		os.Exit(1)
 	}

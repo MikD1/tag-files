@@ -8,6 +8,7 @@ require (
 	github.com/aws/smithy-go v1.28.9
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/mikd1/tag-files/app v0.0.0
+	golang.org/x/sys v0.50.0
 )
 
 require (

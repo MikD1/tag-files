@@ -887,12 +887,16 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	// 1. Catalog: listing and HEAD only; no object bytes are read.
 	run("catalog", false)
 	measureDisk("catalog_read")
-	var summary map[string]any
-	if b, err := os.ReadFile(filepath.Join(root, "catalog.stdout")); err != nil || json.Unmarshal(b, &summary) != nil {
-		t.Fatalf("catalog summary: %s %v", b, err)
+	var plan PlanSummary
+	if b, err := os.ReadFile(filepath.Join(journalDir, "plan.json")); err != nil || json.Unmarshal(b, &plan) != nil {
+		t.Fatalf("catalog plan: %s %v", b, err)
 	}
-	if summary["migratedObjects"] != float64(7) || summary["notMigratedObjects"] != float64(5) || summary["deleteMarkers"] != float64(1) || summary["sufficientSpace"] != true {
-		t.Fatalf("catalog summary differs from the seeded library: %+v", summary)
+	var space Space
+	if b, err := os.ReadFile(filepath.Join(journalDir, "space.json")); err != nil || json.Unmarshal(b, &space) != nil {
+		t.Fatalf("space report: %s %v", b, err)
+	}
+	if plan.Migrated.SourceObjects != 7 || plan.NotMigrated.Objects != 5 || plan.NotMigrated.DeleteMarkers != 1 || !space.Sufficient {
+		t.Fatalf("catalog plan or space differs from the seeded library: %+v %+v", plan, space)
 	}
 	if reads := observer.snapshot(); len(reads) != 0 {
 		t.Fatalf("catalog read object bytes: %+v", reads)
@@ -1010,14 +1014,16 @@ func TestLargeLegacyMigrationCLIResumeAndRSS(t *testing.T) {
 	observer.release(1)
 	stages = append(stages, largeWaitCLI(t, root, resumed, false))
 	measureDisk("resumed_copy_and_verification_complete")
+	largeCopy(t, filepath.Join(journalDir, "automatic-result.json"), filepath.Join(root, "auto-resumed-report.json"))
 	// 5. auto again: verified objects are checked by HEAD only.
 	run("auto-replay", false)
+	largeCopy(t, filepath.Join(journalDir, "automatic-result.json"), filepath.Join(root, "auto-replay-report.json"))
 	largeJSON(t, filepath.Join(root, "stages.json"), stages)
 	requests := observer.snapshot()
 	largeJSON(t, filepath.Join(root, "object-gets.json"), requests)
 	var report Report
 	for _, stage := range []string{"auto-resumed", "auto-replay"} {
-		output, err := os.Open(filepath.Join(root, stage+".stdout"))
+		output, err := os.Open(filepath.Join(root, stage+"-report.json"))
 		if err != nil {
 			t.Fatal(err)
 		}

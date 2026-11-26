@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 type mount struct {
@@ -46,6 +48,7 @@ type container struct {
 }
 type options struct {
 	State, Inspect, SourceDirectory, TargetDirectory, Version, AppImage, StorageImage, MigrationImage, Project, Deployment, Source, SourceStorage, Target, Parent, Stage, Plan string
+	StorageChanges                                                                                                                                                             int
 	Port                                                                                                                                                                       int
 	AvailableBytes                                                                                                                                                             func(string) (int64, error)
 }
@@ -1339,6 +1342,7 @@ func compareStorage(o options) error {
 	if count := len(changes.Added) + len(changes.Removed) + len(changes.Changed); count > 0 {
 		fmt.Fprintf(warnings, "Tag Files migration: warning: %d old storage changes outside %s; see storage-changes.json in the migration state\n", count, minioService)
 	}
+	fmt.Println(len(changes.Added) + len(changes.Removed) + len(changes.Changed))
 	return nil
 }
 func installationHash(target string) (string, error) {
@@ -1415,13 +1419,17 @@ func finalize(o options) error {
 	if s.InstallationHash != h {
 		return errors.New("target deployment changed before finalization")
 	}
-	b, e := regular(filepath.Join(o.State, "journal", "automatic-result.json"), 128<<20)
+	reportPath := filepath.Join(o.State, "journal", "automatic-result.json")
+	b, e := regular(reportPath, 128<<20)
 	if e != nil {
 		return e
 	}
-	var result struct{ Complete bool }
-	if e = json.Unmarshal(b, &result); e != nil || !result.Complete {
-		return errors.New("complete independent migration verification is required before startup")
+	b, e = recordStorageChanges(reportPath, b, o.StorageChanges)
+	if e != nil {
+		return e
+	}
+	if e = renderReport(o, s, b, true); e != nil {
+		return e
 	}
 	uid, gid, e := owner(o.Target)
 	if e != nil {
@@ -1447,12 +1455,35 @@ func finalize(o options) error {
 	}
 	return saveJSON(filepath.Join(o.State, "verified.json"), map[string]any{"format": 1, "operationID": s.ID, "complete": true, "reportSHA256": digest(b), "target": s.TargetDirectory})
 }
+
+// beginStep publishes the same snapshot and numbering used by the copy tool.
+// The shell maintains its timestamp while Docker performs the host-side work.
+func beginStep(root string, step int) error {
+	switch step {
+	case progress.Check, progress.Create, progress.Verify, progress.StartApp:
+	default:
+		return fmt.Errorf("unknown host migration step %d", step)
+	}
+	if err := refuseOldFormat(root); err != nil {
+		return err
+	}
+	name := progress.Name(step)
+	fmt.Fprintf(os.Stderr, "Step %d/%d: %s\n", step, progress.StepTotal, name)
+	s := progress.Snapshot{StepIndex: step, StepTotal: progress.StepTotal, StepName: name, UpdatedAt: time.Now().UTC()}
+	if err := saveJSON(filepath.Join(root, "progress.json"), s); err != nil {
+		return err
+	}
+	_, err := fmt.Printf("[%d/%d] %s\n", step, progress.StepTotal, name)
+	return err
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("expected discover, prepare, verify-source, compare-storage, configure-target or finalize")
 	}
 	fs := flag.NewFlagSet("tag-files-migration-host", flag.ContinueOnError)
 	var o options
+	step := fs.Int("step", 0, "migration step number")
 	fs.StringVar(&o.State, "state", "/work", "private migration state")
 	fs.StringVar(&o.Inspect, "inspect", "/work/docker-inspect.json", "private Docker inspection JSON")
 	fs.StringVar(&o.SourceDirectory, "source-directory", "", "original host deployment directory")
@@ -1468,6 +1499,7 @@ func run(args []string) error {
 	fs.StringVar(&o.SourceStorage, "source-storage", "/source-storage", "source native MinIO mount")
 	fs.StringVar(&o.Target, "target", "/install", "target deployment mount")
 	fs.StringVar(&o.Parent, "parent", "/parent", "target and state parent mount")
+	fs.IntVar(&o.StorageChanges, "storage-changes", 0, "number of native storage changes observed after copying")
 	fs.StringVar(&o.Stage, "stage", "", "owned setup stage name")
 	fs.StringVar(&o.Plan, "plan", "/plan.json", "non-sensitive physical inspection plan")
 	if e := fs.Parse(args[1:]); e != nil {
@@ -1477,6 +1509,8 @@ func run(args []string) error {
 		return errors.New("unexpected helper arguments")
 	}
 	switch args[0] {
+	case "begin-step":
+		return beginStep(o.State, *step)
 	case "discover":
 		return discover(o)
 	case "prepare":
@@ -1489,6 +1523,8 @@ func run(args []string) error {
 		return configureTarget(o)
 	case "finalize":
 		return finalize(o)
+	case "failed-report":
+		return failedReport(o)
 	case "completed":
 		return completed(o)
 	case "mount-sources":
@@ -1653,7 +1689,7 @@ func completed(o options) error {
 	if receipt.ReportSHA256 != digest(report) {
 		return errors.New("completed verification report changed")
 	}
-	return nil
+	return renderReport(o, s, report, true)
 }
 func waitSource(endpoint string, timeout time.Duration) error {
 	transport := http.DefaultTransport.(*http.Transport).Clone()

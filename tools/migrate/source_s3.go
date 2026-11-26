@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/mikd1/tag-files/app/internal/objectstore"
+	"github.com/mikd1/tag-files/app/tools/migrate/progress"
 )
 
 type S3Source struct {
@@ -113,6 +114,7 @@ func (s *S3Source) Listing(ctx context.Context) (Inventory, error) { return s.li
 
 func (s *S3Source) list(ctx context.Context, heads bool) (Inventory, error) {
 	v := Inventory{Objects: []SourceObject{}, BucketConfiguration: map[string]string{"source-origin": s.origin}}
+	meter := progress.For(ctx, progress.Catalog)
 	// An unlisted source bucket cannot silently disappear from the catalog.
 	all, e := s.client.ListBuckets(ctx, &s3.ListBucketsInput{})
 	if e != nil {
@@ -170,6 +172,9 @@ func (s *S3Source) list(ctx context.Context, heads bool) (Inventory, error) {
 					return v, e
 				}
 				for _, o := range page.Versions {
+					if !heads {
+						meter.Add(1, aws.ToInt64(o.Size))
+					}
 					v.Objects = append(v.Objects, SourceObject{Bucket: bucket, Key: aws.ToString(o.Key), VersionID: aws.ToString(o.VersionId), ETag: aws.ToString(o.ETag), Size: aws.ToInt64(o.Size), Latest: aws.ToBool(o.IsLatest), LastModified: aws.ToTime(o.LastModified).UTC().Format(time.RFC3339Nano), StorageClass: string(o.StorageClass)})
 				}
 				for _, o := range page.DeleteMarkers {
@@ -184,6 +189,9 @@ func (s *S3Source) list(ctx context.Context, heads bool) (Inventory, error) {
 					return v, e
 				}
 				for _, o := range page.Contents {
+					if !heads {
+						meter.Add(1, aws.ToInt64(o.Size))
+					}
 					v.Objects = append(v.Objects, SourceObject{Bucket: bucket, Key: aws.ToString(o.Key), ETag: aws.ToString(o.ETag), Size: aws.ToInt64(o.Size), Latest: true, LastModified: aws.ToTime(o.LastModified).UTC().Format(time.RFC3339Nano), StorageClass: string(o.StorageClass)})
 				}
 			}
@@ -245,6 +253,7 @@ func (s *S3Source) list(ctx context.Context, heads bool) (Inventory, error) {
 			}
 			o.Tags[k] = aws.ToString(tag.Value)
 		}
+		meter.Add(1, o.Size)
 	}
 	sort.Slice(v.Objects, func(i, j int) bool { return v.Objects[i].Identity() < v.Objects[j].Identity() })
 	return v, nil

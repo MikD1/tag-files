@@ -31,10 +31,11 @@ type ProbeReport struct {
 // ValidateExceptions requires named owner decisions for every blocking source
 // issue. Unknown schemas cannot be accepted as an automatic data-loss decision.
 func ValidateExceptions(m *Manifest, exceptions []Exception) error {
-	if _, err := resolve(m, exceptions); err != nil {
+	if err := refuseUnknownSchema(m); err != nil {
 		return err
 	}
-	return refuseUnknownSchema(m)
+	_, err := resolve(m, exceptions)
+	return err
 }
 
 func refuseUnknownSchema(m *Manifest) error {

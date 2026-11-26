@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-11-25
 ---
@@ -37,7 +37,18 @@ to a file.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Migration now prints a pre-copy plan, seven numbered steps and a comparison
+of the old and new libraries. `progress.json` can be read during a run.
+`report.txt` explains accepted losses and identifies unexplained differences
+that prevent startup. Both the first run and a completed rerun render the
+table from the verification result. The migration guide describes the output
+and how to resume over SSH.
+
+`scripts/check`, all six Docker rehearsal scenarios and the interrupted 2 GiB
+migration check passed. Removing an item–tag link from the disposable target
+produced a `MISMATCH` and left the application stopped. Independent review
+findings were addressed. Follow-up [sxd9](sxd9-retry-migration-inspection-when-a.md)
+covers Docker inspection during unrelated container churn.
 
 ---
 
@@ -183,8 +194,22 @@ the files. A rerun after success prints `report.txt` again.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Show numbered steps, the pre-copy plan and live progress in the host and automatic CLI.
+- [x] Reconcile legacy counts with target SQLite and verified media and render the report.
+- [x] Cover progress, resume, exceptions, mismatch and the operator output in tests.
+- [x] Update the migration guide and run the project checks and disposable rehearsal.
+- [x] Review the complete change independently and resolve findings.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Hash progress uses unique source objects. Copy and verification use per-item
+  references because shared source files create separate target assets.
+- Media bytes use the size of each available old object. A missing file has an
+  unknown size and contributes to the missing-file count only.
+- The completed rerun regenerates the text from the JSON covered by the host
+  receipt, so deleting or editing the text cannot change the verified figures.
+- Review extended the progress heartbeat through host finalization, corrected
+  unsupported-schema guidance and kept source warnings in failed count reports.
+- The 2 GiB check ran on native ext4 so it could restore fixture permissions.
+  The Docker rehearsal ran separately after a concurrent disposable container
+  exited during inspection. Follow-up: [sxd9](sxd9-retry-migration-inspection-when-a.md).
