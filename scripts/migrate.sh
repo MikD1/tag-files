@@ -416,7 +416,7 @@ docker run --rm --name "$project-migrate-run" --sig-proxy=true \
     --mount "type=bind,src=$work,dst=/work" \
     --mount "type=bind,src=$work/source-secrets,dst=/source-secrets,readonly" \
     "$migration_id" catalog -config /work/config.json \
-    || { check_watchdog; fail 'catalog check stopped the migration; the target was not changed. Inspect the reports in the migration state, then rerun the same command'; }
+    || { check_watchdog; fail "catalog check stopped the migration; the target was not changed. Inspect the reports in $work/journal (/work/journal in the messages above), then rerun the same command"; }
 check_watchdog
 inspect_all
 native_helper verify-source || fail 'source changed while reading the catalog'

@@ -66,8 +66,12 @@ and may retain ignored failure reports.
 
 After building the local app and storage images, rehearse the complete migration
 on disposable SQLite/MinIO data. The rehearsal checks that the old database and
-storage files outside `.minio.sys` stay byte-identical, that unused files stay
-behind and are listed in `not-migrated.jsonl`, and that interrupted runs resume:
+storage files outside `.minio.sys` stay byte-identical and keep their owners,
+that unused files stay behind and are listed in `not-migrated.jsonl`, that the
+migration state holds no media copy, and that the old installation starts again
+afterwards. It also covers interruptions in the hash pass and the copy, the
+watchdog, explicit source issue decisions, old-format state and insufficient
+free space:
 
 ```sh
 docker build --build-arg APP_IMAGE=tag-files-app:local \
@@ -80,6 +84,7 @@ TAG_FILES_MIGRATION_INTEGRATION=1 \
 
 The test builds its pinned upstream MinIO fixture if needed. It uses a temporary
 directory beside the checkout; set `TAG_FILES_MIGRATION_TEST_ROOT` to choose
-another host-backed disk with enough capacity. `TAG_FILES_MIGRATION_APP_IMAGE`,
+another disk with enough capacity. Owner checks need a disk that shows real
+file owners, not a shared folder that maps them. `TAG_FILES_MIGRATION_APP_IMAGE`,
 `TAG_FILES_MIGRATION_IMAGE` and `TAG_FILES_MIGRATION_MINIO_IMAGE` override the
 images; `TAG_FILES_MIGRATION_KEEP_FAILURES` keeps failed runs.
