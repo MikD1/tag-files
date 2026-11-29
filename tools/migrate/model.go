@@ -297,6 +297,20 @@ func readModel(ctx context.Context, db *sql.DB) (Model, []Issue, error) {
 	}
 	known := map[string]bool{"sqlite_schema": true, "sqlite_sequence": true, "__EFMigrationsHistory": true, "LibraryItems": true, "Tags": true, "Collections": true, "Categories": true, "LibraryItemTag": true, "ProcessingFiles": true}
 	for _, n := range names {
+		if n == "__EFMigrationsLock" {
+			// EF Core 9 uses this table only to serialize its own schema migrations.
+			var matches bool
+			e := db.QueryRowContext(ctx, `
+				SELECT count(*) = 2 AND count(*) FILTER (
+					WHERE hidden = 0 AND "notnull" = 1 AND dflt_value IS NULL
+					  AND (name, upper(type), pk) IN (('Id', 'INTEGER', 1), ('Timestamp', 'TEXT', 0))
+				) = 2
+				FROM pragma_table_xinfo(?)`, n).Scan(&matches)
+			if e != nil {
+				return model, issues, e
+			}
+			known[n] = matches
+		}
 		if !known[n] {
 			issues = append(issues, issue("unknown_schema", "schema", n, true))
 		}

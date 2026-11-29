@@ -719,6 +719,60 @@ func TestSharedLegacyKeyProducesIndependentOwnedPrimaryCopies(t *testing.T) {
 		t.Fatal("duplicate tag category changed", report.Categories)
 	}
 }
+func TestCatalogRecognizesEFLockTable(t *testing.T) {
+	// From EF Core 9.0.5 SqliteHistoryRepository.CreateLockTableCommand.
+	const createLock = `CREATE TABLE "__EFMigrationsLock" (
+		"Id" INTEGER NOT NULL CONSTRAINT "PK___EFMigrationsLock" PRIMARY KEY,
+		"Timestamp" TEXT NOT NULL
+	);`
+	for _, tc := range []struct {
+		name         string
+		setupSQL     string
+		unknownTable string
+	}{
+		{"empty", createLock, ""},
+		{"populated", createLock + `INSERT INTO __EFMigrationsLock VALUES (1, '2025-06-22 20:09:14+00:00')`, ""},
+		{"missing column", `CREATE TABLE __EFMigrationsLock(Id INTEGER NOT NULL PRIMARY KEY)`, "__EFMigrationsLock"},
+		{"unexpected key", `CREATE TABLE __EFMigrationsLock(Id INTEGER NOT NULL, Timestamp TEXT NOT NULL)`, "__EFMigrationsLock"},
+		{"unexpected type", `CREATE TABLE __EFMigrationsLock(Id INTEGER NOT NULL PRIMARY KEY, Timestamp BLOB NOT NULL)`, "__EFMigrationsLock"},
+		{"extra column", createLock + `ALTER TABLE __EFMigrationsLock ADD Payload TEXT`, "__EFMigrationsLock"},
+		{"extra generated column", createLock + `ALTER TABLE __EFMigrationsLock ADD Payload AS (Id)`, "__EFMigrationsLock"},
+		{"unrelated table", createLock + `CREATE TABLE __EFCustom(Payload TEXT)`, "__EFCustom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := legacyFixture(t)
+			db, err := sql.Open("sqlite3", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(tc.setupSQL); err != nil {
+				t.Fatal(err)
+			}
+
+			f := catalogFixture(t, path, fixtureSource(), "lock-table")
+			if err := ValidateExceptions(f.catalogManifest, nil); (err != nil) != (tc.unknownTable != "") {
+				t.Fatalf("expected unknown table %q, issues %v, error %v", tc.unknownTable, f.catalogManifest.Issues, err)
+			}
+			if tc.unknownTable != "" {
+				for _, issue := range f.catalogManifest.Issues {
+					if issue.Code == "unknown_schema" && issue.Blocking && issue.Reason == tc.unknownTable {
+						return
+					}
+				}
+				t.Fatalf("no blocking issue for %q: %v", tc.unknownTable, f.catalogManifest.Issues)
+			}
+			rows, err := os.ReadFile(filepath.Join(f.catalog, "rows.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasLockRow := bytes.Contains(rows, []byte(`"table":"__EFMigrationsLock"`))
+			if hasLockRow != (tc.name == "populated") {
+				t.Fatal("raw catalog did not preserve the lock rows")
+			}
+		})
+	}
+}
 func TestUnexpectedSchemaIsKeptInCatalogAndBlocksImport(t *testing.T) {
 	p := legacyFixture(t)
 	db, _ := sql.Open("sqlite3", p)

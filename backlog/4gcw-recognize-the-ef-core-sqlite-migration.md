@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-11-29
 ---
@@ -11,11 +11,11 @@ Legacy installations using EF Core 9 can have a standard SQLite migration lock t
 
 ## Decisions
 
-<!-- After brainstorming: 3–7 bullets, what was chosen and why. Plain language, no code. -->
+Accept the standard optional lock table in the stopped source database. Keep its rows in the source snapshot.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The offline catalog accepts the EF Core lock table. The operations guide covers retrying an earlier refusal. A disposable SQLite/MinIO run reproduced the original error, migrated and served the test media with the corrected tool, preserved the source and the first report, and succeeded on rerun.
 
 ---
 
@@ -25,12 +25,15 @@ Legacy installations using EF Core 9 can have a standard SQLite migration lock t
 
 ## Spec
 
-<!-- Design, acceptance criteria, edge cases, docs impact, out of scope, links to mockups. -->
+Recognize the EF Core SQLite provider's two-column lock table, empty or populated. Other unrecognized schema still blocks migration. Document how to restart a pre-target attempt with the corrected tool.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Recognize the lock schema and cover it with regression tests.
+- [x] Document recovery after a catalog refusal and validate a disposable migration.
+- [x] Check the diff and prepare the operator's commands.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Checked the two declared columns against the SQLite provider's EF Core 9.0.5 lock-table definition. The catalog keeps raw rows as evidence, including any leftover lock row.
+- The recovery guide uses a fresh target path because the original operation recorded the previous migration image ID.
