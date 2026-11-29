@@ -68,7 +68,8 @@ The catalog step prints a plan before creating the target. It counts old items,
 items to migrate (including those without media), excluded items, tags,
 item–tag links, collections and categories. It also shows files and bytes to
 copy, objects left behind by group, required and available space, source issues
-and warnings. Blocking issues need an [explicit decision](#source-issues).
+and warnings. See [source issues](#source-issues) for blocking errors and
+supported decisions.
 
 While hashing, copying and verifying, the progress line shows files and bytes
 done and total, percentage, speed and estimated time left. Hashing counts each
@@ -221,10 +222,21 @@ TARGET_DIR and TARGET_DIR.migration and start again."
 
 ## Source issues
 
-Issues in the source stop the run when the catalog is read, before the target is
-created. They are listed in `TARGET_DIR.migration/journal/source-issues.json`;
-the catalog is in `TARGET_DIR.migration/catalog/` (`manifest.json`). To accept a
-supported loss explicitly, add an entry per issue to the `Exceptions` array in
+Blocking issues stop the run when the catalog is read, before the target is
+created. `TARGET_DIR.migration/journal/source-issues.json` also lists
+informational entries such as `processing_archive`, one per legacy processing
+record. The catalog is in `TARGET_DIR.migration/catalog/manifest.json`.
+
+If an earlier migration reports `unknown_schema` for `__EFMigrationsLock`,
+leave the legacy database intact. EF Core uses this table to coordinate schema
+changes. Keep the old containers stopped and obtain a migration build that
+recognizes the standard lock table. In `migration.env`, keep the same
+`SOURCE_DIR` and set `TARGET_DIR` to a fresh path with no existing
+`.migration` sibling. Run the matching `migrate.sh` again. This starts a new
+catalog check and preserves the first report. The first attempt's state is
+bound to its exact Docker images.
+
+To accept a supported loss explicitly, add an entry per issue to the `Exceptions` array in
 `TARGET_DIR.migration/config.json`, using the issue's `id`, then rerun:
 
 ```json

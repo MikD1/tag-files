@@ -83,6 +83,7 @@ def legacy_database(path, missing=False, large=0):
     with closing(sqlite3.connect(path)) as db:
         db.executescript('''
 CREATE TABLE __EFMigrationsHistory(MigrationId TEXT PRIMARY KEY, ProductVersion TEXT NOT NULL);
+CREATE TABLE __EFMigrationsLock(Id INTEGER NOT NULL CONSTRAINT PK___EFMigrationsLock PRIMARY KEY, Timestamp TEXT NOT NULL);
 CREATE TABLE LibraryItems(Id INTEGER PRIMARY KEY AUTOINCREMENT, FileName TEXT NOT NULL, UploadedOn TEXT NOT NULL, FileType TEXT NOT NULL, Description TEXT, CollectionId INTEGER, VideoDuration INTEGER, ThumbnailStatus TEXT NOT NULL, IsFavorite INTEGER NOT NULL, LastView TEXT, ViewCount INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE Tags(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL);
 CREATE TABLE Collections(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL);
