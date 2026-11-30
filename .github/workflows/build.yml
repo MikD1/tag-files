@@ -7,5 +7,33 @@ on:
 permissions:
   contents: read
 jobs:
+  release-run:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - name: Check whether Publish is verifying the pushed commit
+        id: publish
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(scripts/release-images find-publish-run)
+          if [ -n "$url" ]; then
+            echo "[Publish verifies this commit]($url)." >> "$GITHUB_STEP_SUMMARY"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+          fi
   verify:
+    needs: release-run
+    if: ${{ !cancelled() && needs.release-run.outputs.url == '' }}
     uses: ./.github/workflows/verify.yml
