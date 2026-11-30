@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import tarfile
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = ('app', 'storage', 'migrate')
@@ -40,6 +41,41 @@ def release_tags(version, prerelease):
     require(bool(match[4]) == prerelease, 'release prerelease flag and version disagree')
     canonical = version.removeprefix('v')
     return [canonical] if prerelease else [canonical, f'{match[1]}.{match[2]}', 'latest']
+
+
+def release_tags_at_commit(commit):
+    command = ['git', 'tag', '--points-at', commit, '--list', 'v*']
+    tags = subprocess.check_output(command, cwd=ROOT, encoding='ascii', errors='replace')
+    valid = set()
+    for tag in tags.split('\n'):
+        try:
+            validate_version(tag)
+        except ValueError:
+            continue
+        valid.add(tag)
+    return valid
+
+
+def find_publish_run(repository, commit):
+    tags = release_tags_at_commit(commit)
+    if not tags:
+        return ''
+
+    command = ['gh', 'api', '--method', 'GET', f'repos/{repository}/actions/workflows/publish.yml/runs',
+               '--paginate', '-f', f'head_sha={commit}', '-f', 'per_page=100',
+               '--jq', '.workflow_runs[] | {head_branch, status, conclusion, html_url} | @json']
+    # The branch and tag push events can become visible at different times.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(3)
+        rows = subprocess.check_output(command, text=True, timeout=10)
+        for line in rows.splitlines():
+            run = json.loads(line)
+            active = run['status'] in ('queued', 'in_progress', 'pending', 'requested', 'waiting')
+            succeeded = run['status'] == 'completed' and run['conclusion'] == 'success'
+            if run['head_branch'] in tags and (active or succeeded) and run['html_url']:
+                return run['html_url']
+    return ''
 
 
 def installer_assets(directory, version, repository):
@@ -364,14 +400,21 @@ def promote(directory, version, prerelease, repository, commit, run_id, attempt)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('validate-release', 'installer-assets', 'build', 'seal', 'promote'))
-    parser.add_argument('--version', required=True)
+    parser.add_argument('command', choices=('find-publish-run', 'validate-release', 'installer-assets', 'build', 'seal', 'promote'))
+    parser.add_argument('--version')
     parser.add_argument('--prerelease', choices=('true', 'false'), default='false')
     parser.add_argument('--arch', choices=ARCHES)
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', ''))
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA', ''))
     args = parser.parse_args()
+    if args.command == 'find-publish-run':
+        if not args.commit or not args.repository:
+            parser.error('--commit and --repository are required')
+        print(find_publish_run(args.repository, args.commit))
+        return
+    if args.version is None:
+        parser.error('--version is required')
     if args.command == 'validate-release':
         print(json.dumps(release_tags(args.version, args.prerelease == 'true')))
         return

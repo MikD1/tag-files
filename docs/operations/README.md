@@ -126,6 +126,12 @@ git tag -a v0.21.0 -m "Tag Files v0.21.0"
 git push --atomic origin main v0.21.0
 ```
 
+`Build` runs the native checks for pull requests and ordinary pushes to `main`.
+For a tagged commit, `Build` skips its copy and links to the active or successful
+`Publish` run for the same tag and commit. If it cannot find that run, `Build`
+runs the checks. Push the branch and tag together as above to avoid starting a
+development build before the tag exists.
+
 The `Publish` workflow promotes the tested images to
 `ghcr.io/mikd1/tag-files-app:0.21.0`, `ghcr.io/mikd1/tag-files-storage:0.21.0` and
 `ghcr.io/mikd1/tag-files-migrate:0.21.0`. Every stable publication also moves the

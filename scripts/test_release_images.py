@@ -383,6 +383,65 @@ class ReleaseImagesTest(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.release_tags(version, prerelease)
 
+    def test_release_tags_for_exact_commit(self):
+        def git(*args):
+            return subprocess.check_output(
+                ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+                 '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', *args],
+                cwd=self.root, text=True).strip()
+
+        git('init', '-q')
+        git('commit', '-q', '--allow-empty', '-m', 'Previous commit')
+        git('tag', 'v1.2.2')
+        git('commit', '-q', '--allow-empty', '-m', 'Commit to verify')
+        commit = git('rev-parse', 'HEAD')
+        for tag in ('snapshot', '1.2.3', 'v01.2.3', 'v1.2.3-01'):
+            git('tag', tag)
+
+        with mock.patch.object(release, 'ROOT', self.root):
+            self.assertEqual(release.release_tags_at_commit(commit), set())
+            self.assertEqual(release.release_tags_at_commit(git('rev-parse', 'HEAD^')), {'v1.2.2'})
+            git('tag', 'v1.2.3-rc.1')
+            git('tag', '-a', 'v1.2.3', '-m', 'Stable release')
+            self.assertEqual(release.release_tags_at_commit(commit), {'v1.2.3', 'v1.2.3-rc.1'})
+
+    def test_find_publish_run_on_any_matching_tag(self):
+        commit = 'a' * 40
+        tags = {'v1.2.2', 'v1.2.3'}
+        unrelated = {'head_branch': 'v1.2.1', 'status': 'completed', 'conclusion': 'success',
+                     'html_url': 'https://github.com/Owner/Repo/actions/runs/1'}
+        failed = dict(unrelated, head_branch='v1.2.2', conclusion='failure')
+        seen = '\n'.join(map(json.dumps, [unrelated, failed]))
+        for status, conclusion in [('queued', None), ('completed', 'success')]:
+            match = dict(unrelated, head_branch='v1.2.3', status=status, conclusion=conclusion,
+                         html_url='https://github.com/Owner/Repo/actions/runs/2')
+            with self.subTest(status=status), mock.patch.object(release, 'release_tags_at_commit', return_value=tags), \
+                    mock.patch.object(subprocess, 'check_output', side_effect=[seen, seen + '\n' + json.dumps(match)]) as api, \
+                    mock.patch.object(release.time, 'sleep') as sleep:
+                self.assertEqual(release.find_publish_run('Owner/Repo', commit), match['html_url'])
+                self.assertIn('repos/Owner/Repo/actions/workflows/publish.yml/runs', api.call_args.args[0])
+                self.assertIn(f'head_sha={commit}', api.call_args.args[0])
+                self.assertEqual(api.call_count, 2)
+                sleep.assert_called_once()
+
+    def test_no_publish_evidence_runs_build(self):
+        commit = 'a' * 40
+        with mock.patch.object(release, 'release_tags_at_commit') as tags, \
+                mock.patch.object(subprocess, 'check_output', return_value='') as api, \
+                mock.patch.object(release.time, 'sleep') as sleep:
+            tags.return_value = set()
+            self.assertEqual(release.find_publish_run('Owner/Repo', commit), '')
+            api.assert_not_called()
+            tags.return_value = {'v1.2.3'}
+            self.assertEqual(release.find_publish_run('Owner/Repo', commit), '')
+            self.assertEqual(api.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertGreater(api.call_args.kwargs['timeout'], 0)
+            api.side_effect = subprocess.TimeoutExpired('gh', 10)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                release.find_publish_run('Owner/Repo', commit)
+            self.assertEqual(api.call_count, 4)
+
     def test_installer_assets_pin_release_and_preserve_compose_template(self):
         assets = self.root / 'assets'
         release.installer_assets(assets, 'v1.2.3', 'Owner/Repo')
