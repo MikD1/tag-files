@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-12-01
 ---
@@ -17,7 +17,7 @@ On the content viewer page, rename the “Same tags” section to “Similar” 
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Similar shows up to eight other ready items with exactly the same non-empty set of tag IDs. Cards form one navigation sequence, and the collection preview still shows up to four other members.
 
 ---
 
@@ -39,8 +39,9 @@ independently. Update the section name and both limits in `docs/product/README.m
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Update the Similar heading, preview size and navigation coverage.
+- [x] Verify partial, empty and full previews and document their limits.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Use the existing exact-match API and its server order. The heading opens the usual search for the tag names, while card navigation uses only the IDs shown.

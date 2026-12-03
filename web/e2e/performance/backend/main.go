@@ -258,12 +258,12 @@ func run() error {
 			match := index == 0 || (has[1] || has[2]) && (index != 2 || !has[138])
 			if match {
 				cases[index].Total++
-				if len(cases[index].ExpectedIDs) < 24 {
+				if len(cases[index].ExpectedIDs) < 300 {
 					cases[index].ExpectedIDs = append(cases[index].ExpectedIDs, id)
 				}
 			}
 		}
-		if len(cases[index].ExpectedIDs) != 24 {
+		if cases[index].Total == 0 || len(cases[index].ExpectedIDs) != min(300, cases[index].Total) {
 			return fmt.Errorf("scenario lacks useful first page: %s", cases[index].Name)
 		}
 	}

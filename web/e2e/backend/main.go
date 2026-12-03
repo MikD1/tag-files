@@ -66,7 +66,7 @@ func run() error {
 				return err
 			}
 		}
-		for id := 1; id <= 72; id++ {
+		for id := 1; id <= 324; id++ {
 			asset := fmt.Sprintf("00000000-0000-4000-8000-%012d", id)
 			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,'Image',?,1,'Legacy text stays private','importing')", id, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
 				return err

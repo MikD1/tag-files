@@ -8,6 +8,8 @@ test('one viewer keeps context, transforms, three-second views and Back focus',a
  page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith(`/items/${id}/views`))viewRequests++;});
  await first.click();await expect(page).toHaveURL(new RegExp(`/content/${id}\\?context=`));
  await expect(page.getByTestId('viewer-image')).toBeVisible();
+ const viewLabel=(count:number)=>`${count} ${count===1?'view':'views'}`;
+ await expect(page.getByText(viewLabel(before.viewCount),{exact:true})).toBeVisible();
  const height=await page.getByTestId('viewer-stage').evaluate(e=>e.getBoundingClientRect().height);
  expect(Math.abs(height-0.8*await page.evaluate(()=>window.innerHeight))).toBeLessThan(2);
  await expect(page.getByTestId('image-tools-panel')).not.toBeVisible();
@@ -21,10 +23,27 @@ test('one viewer keeps context, transforms, three-second views and Back focus',a
  await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.getByRole('button',{name:'Edit tags and collection',exact:true})).toBeFocused();
  await expect.poll(async()=>(await (await request.get(`/api/v1/items/${id}`)).json()).viewCount,{timeout:5000}).toBe(before.viewCount+1);
+ const counter=page.getByText(viewLabel(before.viewCount+1),{exact:true});
+ await expect(counter).toBeVisible();
  expect(viewRequests).toBe(1);
+ const desktop=page.viewportSize()!;
+ for(const width of [320,375,480,desktop.width]){
+  await page.setViewportSize({...desktop,width});
+  const [previous,next,count,stage]=await Promise.all([
+   page.getByRole('link',{name:'Previous item'}),page.getByRole('link',{name:'Next item'}),
+   counter,page.getByTestId('viewer-stage'),
+  ].map(locator=>locator.boundingBox()));
+  for(const arrow of [previous!,next!]){
+   expect(Math.abs((count!.y+count!.height/2)-(arrow.y+arrow.height/2))).toBeLessThan(2);
+  }
+  expect(count!.x).toBeGreaterThanOrEqual(next!.x+next!.width);
+  expect(count!.x+count!.width).toBeLessThanOrEqual(stage!.x+stage!.width+1);
+ }
  await page.screenshot({path:testInfo.outputPath('viewer.png')});
  await page.getByTestId('viewer-stage').focus();await page.keyboard.press('ArrowRight');
  await expect(page).toHaveURL(new RegExp(`/content/${id+1}\\?context=`));
+ const next=await (await request.get(`/api/v1/items/${id+1}`)).json();
+ await expect(page.getByTestId('viewer-image')).toHaveAttribute('src',next.contentUrl);
  await page.getByRole('link',{name:'Back to results',exact:true}).click();
  await expect(page).toHaveURL(/\/library\?sort=UploadedAsc&page=2$/);
  await expect(page.locator(`a[data-item-id="${id+1}"]`)).toBeFocused();

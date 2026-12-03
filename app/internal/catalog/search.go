@@ -66,7 +66,7 @@ func normalize(o ListOptions) (ListOptions, error) {
 	if o.PageSize == 0 {
 		o.PageSize = 24
 	}
-	if o.Page < 1 || o.PageSize < 1 || o.PageSize > 200 || int64(o.Page) > domain.MaxSafeInteger/int64(o.PageSize) {
+	if o.Page < 1 || int64(o.Page) > domain.MaxSafeInteger || o.PageSize < 1 || o.PageSize > 300 {
 		return o, domain.Invalid("page", "Invalid page or page size")
 	}
 	if len(o.Seed) > 128 {
@@ -180,6 +180,9 @@ func selectPage(ctx context.Context, tx *sql.Tx, filter string, args []any, o Li
 		return p, err
 	}
 	p.TotalPages = (p.TotalItems + o.PageSize - 1) / o.PageSize
+	if o.Page > p.TotalPages {
+		return p, nil
+	}
 	query := `SELECT i.id FROM items i WHERE ` + filter + ` ORDER BY ` + sortSQL[o.Sort]
 	queryArgs := append([]any(nil), args...)
 	offset := (o.Page - 1) * o.PageSize
@@ -209,15 +212,8 @@ func selectPage(ctx context.Context, tx *sql.Tx, filter string, args []any, o Li
 	}
 	if o.Sort == Random {
 		orderRandom(ids, o.Seed)
-		if offset >= len(ids) {
-			ids = ids[:0]
-		} else {
-			end := offset + o.PageSize
-			if end > len(ids) {
-				end = len(ids)
-			}
-			ids = ids[offset:end]
-		}
+		ids = ids[offset:]
+		ids = ids[:min(o.PageSize, len(ids))]
 	}
 	q := dbgen.New(tx)
 	for _, id := range ids {

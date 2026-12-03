@@ -117,13 +117,27 @@ func TestAllSortsNullTicksAndDeterministicTies(t *testing.T) {
 func TestCompletePaginationAndRandomSeedSurvivePages(t *testing.T) {
 	s := library(t)
 	write(t, s, func(tx *sql.Tx) error {
-		for i := int64(1); i <= 305; i++ {
+		for i := int64(1); i <= 301; i++ {
 			if err := seedItem(tx, i, "Image", nil, 0, "2026-01-01T00:00:00.0000000Z", nil); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	for page, wantCount := range []int{300, 1} {
+		result, err := List(ctx, s.Reader(), ListOptions{Page: page + 1, PageSize: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.TotalItems != 301 || result.TotalPages != 2 || len(result.Items) != wantCount {
+			t.Fatalf("page %d: total=%d pages=%d items=%d", page+1, result.TotalItems, result.TotalPages, len(result.Items))
+		}
+		for i, item := range result.Items {
+			if want := int64(page*300 + i + 1); item.ID != want {
+				t.Fatalf("page %d item %d: got ID %d, want %d", page+1, i, item.ID, want)
+			}
+		}
+	}
 	seen := map[int64]bool{}
 	var seed string
 	for page := 1; page <= 13; page++ {
@@ -137,7 +151,7 @@ func TestCompletePaginationAndRandomSeedSurvivePages(t *testing.T) {
 		if seed == "" || result.Seed != seed {
 			t.Fatal("random seed lost")
 		}
-		if result.TotalItems != 305 || result.TotalPages != 13 {
+		if result.TotalItems != 301 || result.TotalPages != 13 {
 			t.Fatalf("hidden cap: %+v", result)
 		}
 		for _, item := range result.Items {
@@ -147,7 +161,7 @@ func TestCompletePaginationAndRandomSeedSurvivePages(t *testing.T) {
 			seen[item.ID] = true
 		}
 	}
-	if len(seen) != 305 {
+	if len(seen) != 301 {
 		t.Fatalf("lost results: %d", len(seen))
 	}
 	a, err := List(ctx, s.Reader(), ListOptions{Sort: Random, Seed: seed})
@@ -169,7 +183,7 @@ func TestCompletePaginationAndRandomSeedSurvivePages(t *testing.T) {
 		t.Fatal("new search reused random order")
 	}
 	last, err := List(ctx, s.Reader(), ListOptions{Page: 14})
-	if err != nil || len(last.Items) != 0 || last.TotalItems != 305 {
+	if err != nil || len(last.Items) != 0 || last.TotalItems != 301 {
 		t.Fatalf("past end %+v %v", last, err)
 	}
 }

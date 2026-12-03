@@ -13,7 +13,7 @@ test('category exposes current expression and kind without rebinding an unchange
  await page.getByRole('textbox',{name:'Search by tags'}).fill('nature');
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page).toHaveURL(/q=nature/);expect(page.url()).not.toContain('savedSearchId');
- await expect(page.locator('.media-card')).toHaveCount(10);
+ await expect(page.locator('.media-card')).toHaveCount(46);
 });
 
 test('global tag statistics aggregate duplicate names and keep server usage order',async({page,request})=>{

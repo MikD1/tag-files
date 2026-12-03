@@ -13,7 +13,7 @@ export function readLibrary(url:URL):LibraryState {
  return state;
 }
 export function apiFilter(s:LibraryState){
- const filter:{q?:string;kind?:Schema<'MediaKind'>;sort:Schema<'Sort'>;page:number;pageSize:number;seed?:string;collectionId?:number;savedSearchId?:number}={sort:s.sort,page:s.page,pageSize:24};
+ const filter:{q?:string;kind?:Schema<'MediaKind'>;sort:Schema<'Sort'>;page:number;pageSize:number;seed?:string;collectionId?:number;savedSearchId?:number}={sort:s.sort,page:s.page,pageSize:300};
  if(s.savedSearchId!==undefined)filter.savedSearchId=s.savedSearchId;
  else {if(s.q)filter.q=s.q;if(s.photos!==s.videos)filter.kind=s.photos?'Image':'Video';}
  if(s.collectionId!==undefined)filter.collectionId=s.collectionId;

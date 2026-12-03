@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-12-01
 ---
@@ -19,7 +19,7 @@ Keep the current photo visible until the next one is ready to display, then swit
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Forward and backward photo navigation keeps the current photo visible until its replacement has decoded. A skipped photo earns no view. Returning to the still-visible photo preserves its zoom and current opening.
 
 ---
 
@@ -50,8 +50,9 @@ load and an image failure followed by retry. Update Viewer in `docs/product/READ
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Retain the displayed photo until its replacement is decoded and align the opening timer with the swap.
+- [x] Exercise delayed, failed and superseded navigation and document the transition.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Promote the decoded image element in place. Keep metadata, actions and the three-second timer with the displayed photo. Resolve navigation arrows against the requested position so another step can supersede a slow load.

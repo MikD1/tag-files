@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowUpDown, Bookmark, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Clock,
-  Ellipsis, Eye, Folder, Grid2X2, History, Image, LayoutGrid, List, Menu,
+  Ellipsis, Eye, Folder, Grid2X2, History, Image, LayoutGrid, List, Maximize, Menu, Minimize,
   Minus, Pencil, Play, Plus, RefreshCw, RotateCw, Search, Shuffle, SlidersHorizontal,
   Star, Tag, Upload, Video, X,
 } from 'lucide-react';
@@ -16,6 +16,8 @@ const icons = {
   close: X,
   edit: Pencil,
   eye: Eye,
+  fullscreen: Maximize,
+  exitFullscreen: Minimize,
   folder: Folder,
   grid: Grid2X2,
   history: History,

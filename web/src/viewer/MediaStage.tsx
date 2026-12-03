@@ -3,6 +3,7 @@ import type { Schema } from '../api/client';
 import { Button } from '../components/Button';
 import { videoKey } from './keys';
 import { mediaName } from './labels';
+import { PhotoStage, type PhotoTarget } from './PhotoStage';
 function VideoMedia({ item, onError }: { item: Schema<'Item'>; onError: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const activeSetup = useRef<AbortController | null>(null);
@@ -37,13 +38,29 @@ function VideoMedia({ item, onError }: { item: Schema<'Item'>; onError: () => vo
     if (element && setup && !setup.signal.aborted) { element.focus({ preventScroll: true }); requestPlay(element, setup); }
   }}>Play</Button>}</>;
 }
-export function MediaStage({ item, zoom = 1, rotation = 0 }: { item: Schema<'Item'>; zoom?: number; rotation?: number }) {
+interface MediaStageProps {
+  item: Schema<'Item'>;
+  openingKey?: string;
+  pendingPhoto?: PhotoTarget | undefined;
+  onPhotoSettled?: (key: string, decoded: boolean) => void;
+  zoom?: number;
+  rotation?: number;
+}
+
+export function MediaStage({ item, openingKey = String(item.id), pendingPhoto, onPhotoSettled, zoom = 1, rotation = 0 }: MediaStageProps) {
+  if (item.mediaKind === 'Image' && item.processingState === 'ready' && item.contentUrl) {
+    return <PhotoStage displayed={{ key: openingKey, item }} pending={pendingPhoto}
+      onSettled={onPhotoSettled} zoom={zoom} rotation={rotation}/>;
+  }
+  return <OtherMediaStage key={openingKey} item={item}/>;
+}
+
+function OtherMediaStage({ item }: {item: Schema<'Item'>}) {
   const [failed, setFailed] = useState(false);
   const available = item.processingState === 'ready' && !!item.contentUrl;
   return <section className="viewer-main" aria-label="Media"><div className="viewer-stage" data-testid="viewer-stage" tabIndex={0}>
     {!available || failed ? <div className="viewer-unavailable" role="status"><p>Media is unavailable.</p>{failed && <Button className="secondary small" onClick={() => setFailed(false)}>Try again</Button>}</div>
-      : item.mediaKind === 'Image' ? <img className="viewer-image" src={item.contentUrl} alt={mediaName(item)} data-testid="viewer-image" draggable={false} style={{ transform: `scale(${zoom}) rotate(${rotation}deg)` }} onError={() => setFailed(true)}/>
-        : item.mediaKind === 'Video' ? <VideoMedia key={item.id} item={item} onError={() => setFailed(true)}/>
-          : <a className="button secondary" href={item.contentUrl} download>Download media</a>}
+      : item.mediaKind === 'Video' ? <VideoMedia key={item.id} item={item} onError={() => setFailed(true)}/>
+        : <a className="button secondary" href={item.contentUrl} download>Download media</a>}
   </div></section>;
 }

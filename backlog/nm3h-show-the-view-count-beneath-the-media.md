@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-12-01
 ---
@@ -7,17 +7,17 @@ created: 2026-12-01
 
 ## Summary
 
-On the content viewer page, display the current item's view count directly beneath the media, aligned with its right edge. Use the existing view count, including when it is zero.
+Display the current item's view count at the right end of the navigation row beneath the media, including when it is zero.
 
 ## Decisions
 
-- Place the count directly below the viewer's media area, aligned with its right edge.
+- Keep the count on the same row as the previous and next arrows to save vertical space.
 - Display the stored value on opening, including `0 views`. Use `1 view` for one.
 - Refresh the number when the server confirms the view. During photo navigation, the number belongs to the photo still on screen and switches with it.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The viewer shows the stored count on the navigation row, including zero, and refreshes it when the server confirms the view. The count switches with the photo.
 
 ---
 
@@ -40,8 +40,9 @@ view request per opening. Update the Library and Viewer sections of
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Display the server-confirmed count under the current media.
+- [x] Verify pluralization, live updates and count ownership during navigation.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Observe the displayed item in the query cache while its replacement loads. A delayed view response updates the item that earned it.

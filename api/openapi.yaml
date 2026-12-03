@@ -369,7 +369,7 @@ components:
     CollectionId: {name: collectionId, in: query, schema: {$ref: '#/components/schemas/EntityId'}}
     Sort: {name: sort, in: query, schema: {$ref: '#/components/schemas/Sort'}}
     Page: {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 45035996273704, default: 1}}
-    PageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 24}}
+    PageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 300, default: 24}}
     Seed: {name: seed, in: query, schema: {type: string, maxLength: 128}}
   requestBodies:
     Name: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NameInput'}}}}
@@ -430,7 +430,7 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/Item'}}
         totalItems: {type: integer, minimum: 0}
         page: {type: integer, minimum: 1}
-        pageSize: {type: integer, minimum: 1, maximum: 200}
+        pageSize: {type: integer, minimum: 1, maximum: 300}
         totalPages: {type: integer, minimum: 0}
         seed: {type: string}
     Metadata:

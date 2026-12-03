@@ -248,6 +248,15 @@ func TestHTTPViewsFavoriteSearchAndNavigation(t *testing.T) {
 	decode[api.ItemPage](t, h.request("GET", "/api/v1/items/1/similar", ""), 200)
 }
 
+func TestHTTPMaximumPageAndSizeReturnAnEmptyPage(t *testing.T) {
+	h := setup(t)
+	seedReady(t, h.s)
+	page := decode[api.ItemPage](t, h.request("GET", "/api/v1/items?page=45035996273704&pageSize=300", ""), 200)
+	if page.Page != 45035996273704 || page.PageSize != 300 || page.TotalItems != 2 || page.TotalPages != 1 || len(page.Items) != 0 {
+		t.Fatal(page)
+	}
+}
+
 func TestHTTPProblemsAreJSONBoundedAndDoNotLeakInternalFields(t *testing.T) {
 	h := setup(t)
 	seedReady(t, h.s)
@@ -258,6 +267,7 @@ func TestHTTPProblemsAreJSONBoundedAndDoNotLeakInternalFields(t *testing.T) {
 	}{
 		{"GET", "/api/v1/items/999", "", nil, 404}, {"GET", "/api/v1/items?q=cat%24", "", nil, 422},
 		{"GET", "/api/v1/items?page=0", "", nil, 400}, {"GET", "/api/v1/items/9007199254740992", "", nil, 400},
+		{"GET", "/api/v1/items?pageSize=301", "", nil, 400},
 		{"POST", "/api/v1/tags", `{"name":"cat"}`, nil, 400},
 		{"POST", "/api/v1/tags", `{"name":"a_b"}`, []string{"Idempotency-Key", firstKey}, 422},
 		{"POST", "/api/v1/tags", `{"name":"cat","extra":true}`, []string{"Idempotency-Key", secondKey}, 400},
