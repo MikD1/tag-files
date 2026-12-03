@@ -11,7 +11,9 @@ Let users open the current image in fullscreen from the viewer, as they can with
 
 ## Decisions
 
-<!-- After brainstorming: 3–7 bullets, what was chosen and why. Plain language, no code. -->
+- Offer fullscreen from the photo viewer. Fit the image to the screen at its default zoom and preserve its aspect ratio.
+- Left and Right follow the existing viewer order. Moving between photos keeps fullscreen active. In a mixed list, reaching a video opens its regular viewer.
+- Escape or the exit control returns to the photo currently on screen. Entering and leaving fullscreen preserves the current photo's zoom, rotation and view timer.
 
 ## Outcome
 
@@ -25,7 +27,18 @@ Let users open the current image in fullscreen from the viewer, as they can with
 
 ## Spec
 
-<!-- Design, acceptance criteria, edge cases, docs impact, out of scope, links to mockups. -->
+Use the browser Fullscreen API on a photo stage that survives neighbor changes.
+Share the image presentation and transition logic from
+[ycaa](ycaa-keep-the-current-photo-visible-until.md). Provide accessible enter
+and exit controls. Focus the stage on entry so the viewer's arrow keys work,
+restore focus on exit, and synchronize the control with browser-initiated exits.
+Keep the inline viewer usable if fullscreen is unavailable or the request fails.
+
+Open photo A, enter fullscreen, navigate to photo B with Right and verify that
+B is still fullscreen. Escape must return to B with its navigation context and
+without another view event. Also check Left, a direct link with no neighbors,
+the exit control, and a transition to a video with its native playback controls.
+Document photo fullscreen and its keys in the Viewer section of `docs/product/README.md`.
 
 ## Plan
 

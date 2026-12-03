@@ -11,7 +11,9 @@ On the content viewer page, rename the “Same tags” section to “Similar” 
 
 ## Decisions
 
-<!-- After brainstorming: 3–7 bullets, what was chosen and why. Plain language, no code. -->
+- Call the section **Similar**. Show up to eight other ready items with exactly the same non-empty set of tags, newest first. Distinct tags with the same name still count as distinct tags.
+- Hide Similar when it has no matches. The separate collection preview shows up to four other members.
+- Opening a card lets the user browse the displayed matches in order. The heading opens the usual library search for all the current item's tag names.
 
 ## Outcome
 
@@ -25,7 +27,15 @@ On the content viewer page, rename the “Same tags” section to “Similar” 
 
 ## Spec
 
-<!-- Design, acceptance criteria, edge cases, docs impact, out of scope, links to mockups. -->
+In `web/src/viewer/ViewerPage.tsx`, request eight items from the existing
+`/api/v1/items/{id}/similar` endpoint. It already compares tag IDs and excludes
+the source item. Build the card navigation context from the displayed IDs.
+Preserve the heading's ordinary AND search, which can include additional tags.
+
+With nine eligible matches, verify that the first eight appear in server order
+and that navigation can reach the eighth. Check a partial set, an untagged
+source and a tagged source with zero matches. Verify the collection limit
+independently. Update the section name and both limits in `docs/product/README.md`.
 
 ## Plan
 

@@ -11,7 +11,9 @@ On the content viewer page, display the current item's view count directly benea
 
 ## Decisions
 
-<!-- After brainstorming: 3–7 bullets, what was chosen and why. Plain language, no code. -->
+- Place the count directly below the viewer's media area, aligned with its right edge.
+- Display the stored value on opening, including `0 views`. Use `1 view` for one.
+- Refresh the number when the server confirms the view. During photo navigation, the number belongs to the photo still on screen and switches with it.
 
 ## Outcome
 
@@ -25,7 +27,16 @@ On the content viewer page, display the current item's view count directly benea
 
 ## Spec
 
-<!-- Design, acceptance criteria, edge cases, docs impact, out of scope, links to mockups. -->
+Read `viewCount` from the displayed item in the viewer. The existing
+`useViewOpening` hook posts the view event and applies the returned item to
+the query cache. Use that response for the increment. Coordinate the photo and
+counter swap with [ycaa](ycaa-keep-the-current-photo-visible-until.md).
+
+Verify zero, singular and plural labels, including on a video. Check that the
+confirmed count appears without reloading and that a late response for the
+previous item cannot change the current label. Reuse the browser check for one
+view request per opening. Update the Library and Viewer sections of
+`docs/product/README.md` to describe where counts appear.
 
 ## Plan
 
