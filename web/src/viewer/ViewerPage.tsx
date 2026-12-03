@@ -71,7 +71,6 @@ function ViewerSession({ requestedId, requestKey, context, fallbackOrigin }: {
           key, id: requestedId, decoded, transform: current?.key === key ? current.transform : defaultTransform,
         }));
       }}/>
-    <p className="viewer-count">{media.viewCount} {media.viewCount === 1 ? 'view' : 'views'}</p>
     <ViewerDetails key={opening.key} media={media} countView={media.mediaKind !== 'Image' || opening.decoded}
       requestedId={requestedId} context={context} fallbackOrigin={fallbackOrigin} transform={opening.transform}
       onTransform={(transform) => setOpening({ ...opening, transform })}/>
@@ -154,7 +153,10 @@ function ViewerDetails({ media, countView, requestedId, context, fallbackOrigin,
         <Menu position="bottom-start"><Menu.Target><button type="button" className="button ghost icon-button" aria-label="More media actions" title="More media actions"><Icon name="more"/></button></Menu.Target><Menu.Dropdown className="production-options"><Menu.Item color="red" onClick={() => { remove.reset(); setDeleting(true); }}>Delete media</Menu.Item></Menu.Dropdown></Menu>
       </div></div>
       <nav className="viewer-nav" aria-label="Viewer navigation">{previous !== undefined && previous !== null && validContext(context) ? <Link className="button ghost icon-button" to={viewerURL(previous, context, origin)} aria-label="Previous item" title="Previous item" data-testid="viewer-previous"><Icon name="previous"/></Link> : <Button icon="previous" label="Previous item" className="ghost icon-button" disabled/>}<span className="viewer-position">{position && !position.expired && position.position !== null ? `${position.position} / ${position.total}` : ''}</span>{next !== undefined && next !== null && validContext(context) ? <Link className="button ghost icon-button" to={viewerURL(next, context, origin)} aria-label="Next item" title="Next item" data-testid="viewer-next"><Icon name="chevron"/></Link> : <Button icon="chevron" label="Next item" className="ghost icon-button" disabled/>}</nav>
-      {media.mediaKind === 'Image' && <ImageTools zoom={zoom} onZoom={(value) => onTransform({ zoom: value, rotation })} onRotate={() => onTransform({ zoom, rotation: (rotation + 90) % 360 })} onReset={() => onTransform(defaultTransform)}/>}
+      <div className="viewer-trailing">
+        {media.mediaKind === 'Image' && <ImageTools zoom={zoom} onZoom={(value) => onTransform({ zoom: value, rotation })} onRotate={() => onTransform({ zoom, rotation: (rotation + 90) % 360 })} onReset={() => onTransform(defaultTransform)}/>}
+        <span className="viewer-count">{media.viewCount} {media.viewCount === 1 ? 'view' : 'views'}</span>
+      </div>
     </div><div className="viewer-organizing"><div className="tag-list">{tags.map((tag) => <Link key={tag.id} className="tag" to={gallery({ q: tag.name })}>{tag.name}</Link>)}</div></div></section>
     {favorite.error && <p role="alert" className="form-error">{errorMessage(favorite.error)}</p>}
     {view.error && <p role="alert" className="form-error">{view.error} <Button className="ghost small" onClick={view.retry}>Retry</Button></p>}

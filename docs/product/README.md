@@ -87,9 +87,10 @@ Similar uses `/items/{id}/similar`.
 - Similar shows up to eight other ready items with exactly the same non-empty
   set of tags. Its heading opens a search for those tags. The collection
   preview shows up to four other members.
-- The view count appears at the right below the media, including when it is
-  zero. Each opening counts once after three seconds. For a photo, the timer
-  starts when the image appears. Toggling fullscreen preserves that timer.
+- The view count appears at the right end of the row with the previous and
+  next arrows, including when it is zero. Each opening counts once after three
+  seconds. For a photo, the timer starts when the image appears. Toggling
+  fullscreen preserves that timer.
 
 ## Uploads
 

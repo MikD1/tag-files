@@ -23,8 +23,22 @@ test('one viewer keeps context, transforms, three-second views and Back focus',a
  await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.getByRole('button',{name:'Edit tags and collection',exact:true})).toBeFocused();
  await expect.poll(async()=>(await (await request.get(`/api/v1/items/${id}`)).json()).viewCount,{timeout:5000}).toBe(before.viewCount+1);
- await expect(page.getByText(viewLabel(before.viewCount+1),{exact:true})).toBeVisible();
+ const counter=page.getByText(viewLabel(before.viewCount+1),{exact:true});
+ await expect(counter).toBeVisible();
  expect(viewRequests).toBe(1);
+ const desktop=page.viewportSize()!;
+ for(const width of [320,375,480,desktop.width]){
+  await page.setViewportSize({...desktop,width});
+  const [previous,next,count,stage]=await Promise.all([
+   page.getByRole('link',{name:'Previous item'}),page.getByRole('link',{name:'Next item'}),
+   counter,page.getByTestId('viewer-stage'),
+  ].map(locator=>locator.boundingBox()));
+  for(const arrow of [previous!,next!]){
+   expect(Math.abs((count!.y+count!.height/2)-(arrow.y+arrow.height/2))).toBeLessThan(2);
+  }
+  expect(count!.x).toBeGreaterThanOrEqual(next!.x+next!.width);
+  expect(count!.x+count!.width).toBeLessThanOrEqual(stage!.x+stage!.width+1);
+ }
  await page.screenshot({path:testInfo.outputPath('viewer.png')});
  await page.getByTestId('viewer-stage').focus();await page.keyboard.press('ArrowRight');
  await expect(page).toHaveURL(new RegExp(`/content/${id+1}\\?context=`));

@@ -7,17 +7,17 @@ created: 2026-12-01
 
 ## Summary
 
-On the content viewer page, display the current item's view count directly beneath the media, aligned with its right edge. Use the existing view count, including when it is zero.
+Display the current item's view count at the right end of the navigation row beneath the media, including when it is zero.
 
 ## Decisions
 
-- Place the count directly below the viewer's media area, aligned with its right edge.
+- Keep the count on the same row as the previous and next arrows to save vertical space.
 - Display the stored value on opening, including `0 views`. Use `1 view` for one.
 - Refresh the number when the server confirms the view. During photo navigation, the number belongs to the photo still on screen and switches with it.
 
 ## Outcome
 
-The viewer shows the stored count on the right below the media, including zero, and refreshes it when the server confirms the view. The count switches with the photo.
+The viewer shows the stored count on the navigation row, including zero, and refreshes it when the server confirms the view. The count switches with the photo.
 
 ---
 
