@@ -62,7 +62,7 @@ test('growth catalog first useful rendering through the actual app and private S
  page.on('requestfailed',request=>{if(request.failure()?.errorText!=='net::ERR_ABORTED'&&request.failure()?.errorText!=='cancelled')errors.push(`${request.failure()?.errorText} ${request.url()}`);});
  // Check responses against independently generated fixture membership and order.
  for(const scenario of fixture.scenarios){
-  const response=await request.get('/api/v1/items',{params:{q:scenario.query,sort:'UploadedDesc',page:1,pageSize:24}});
+  const response=await request.get('/api/v1/items',{params:{q:scenario.query,sort:'UploadedDesc',page:1,pageSize:300}});
   expect(response.ok()).toBe(true);
   const body=await response.json();expect(body.items.map((item:{id:number})=>item.id)).toEqual(scenario.expectedIDs);expect(body.totalItems).toBe(scenario.total);
  }

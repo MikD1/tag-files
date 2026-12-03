@@ -6,3 +6,9 @@
 .production-viewer .viewer-navigation:not(:has(.image-tools)) { grid-template-columns: minmax(35px, 1fr) auto minmax(35px, 1fr); }
 
 .production-viewer .viewer-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+
+.viewer-stage .pending-photo { position: absolute; inset: 0; visibility: hidden; }
+.viewer-stage:fullscreen { width: 100%; height: 100%; min-height: 0; border-radius: 0; }
+.viewer-stage .viewer-fullscreen { position: absolute; right: 12px; bottom: 12px; }
+.viewer-fullscreen-error { position: absolute; left: 12px; bottom: 12px; }
+.viewer-count { margin: 4px 0; text-align: right; color: var(--muted); font-size: 13px; }

@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-12-01
 ---
@@ -17,7 +17,7 @@ Let users open the current image in fullscreen from the viewer, as they can with
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Photos can open in browser fullscreen. Left and Right browse the same sequence, and exiting returns to the displayed photo with its zoom, rotation and view timer. Stepping onto a video opens its regular player.
 
 ---
 
@@ -42,8 +42,9 @@ Document photo fullscreen and its keys in the Viewer section of `docs/product/RE
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Add accessible native fullscreen to the photo stage and preserve it across photo navigation.
+- [x] Verify entry, navigation and exit in the browser and document the controls.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- Fullscreen belongs to the photo stage so its DOM element survives photo changes. Focus moves to the stage on entry and returns to the toggle on exit, or to the stage if the image failed.

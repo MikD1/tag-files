@@ -19,20 +19,22 @@ file names in the UI: the content and its tags are the focus.
 
 API names differ in places: Categories are `saved-searches` (`savedSearchId`),
 Photos are `kind=Image`, the viewer's `/content/:id` is `/items/{id}`, and
-"same tags" is `/items/{id}/similar`.
+Similar uses `/items/{id}/similar`.
 
 ## Library
 
 - The URL holds the state: `q`, `photos=1`, `videos=1`, `sort`, `page`, `seed`,
   `collectionId`, `savedSearchId`. A category cannot be combined with a query or
   type filter.
-- Pages hold 24 items. Only ready items are listed.
+- Grid and list pages show up to 300 ready items, including in search results,
+  categories and collections.
 - Sorts: upload date, video duration and view count, each ascending or
   descending, and Random, which is stable for a seed; each new search gets a new
   seed.
 - Grid or list view and seven density levels. Multi-select and bulk editing
   (1–500 items) exist in list view only.
-- There is no favorites filter, and view counts are used for sorting only.
+- View counts appear in the viewer and can be used to sort the library.
+  The library has no favorites filter.
 - Search syntax and rules: [search](search.md).
 
 ## Items
@@ -76,12 +78,18 @@ Photos are `kind=Image`, the viewer's `/content/:id` is `/items/{id}`, and
 - Opening an item from a list snapshots the list order for up to 20,000 items
   for 24 hours; previous/next follow that order and skip items that are no longer
   ready.
-- Images: ←/→ navigation, zoom 25–400%, display-only rotate. Video: Space play,
-  → +5 s, ← −3 s, ↑/↓ volume.
-- Related items: up to 4 with the same tag set and up to 4 from the same
-  collection.
-- An item counts one view after it stays open for 3 seconds. Each opening counts
-  once, even if the request is retried.
+- Photos support 25–400% zoom and display-only rotation. Use ←/→ to browse
+  inline or in fullscreen. The current photo and its count stay visible until
+  the next photo is ready. Escape leaves fullscreen at the current photo.
+  Moving to a video opens its regular player.
+- In the video player, Space toggles playback, → seeks forward 5 seconds,
+  ← seeks back 3 seconds, and ↑/↓ adjust the volume.
+- Similar shows up to eight other ready items with exactly the same non-empty
+  set of tags. Its heading opens a search for those tags. The collection
+  preview shows up to four other members.
+- The view count appears at the right below the media, including when it is
+  zero. Each opening counts once after three seconds. For a photo, the timer
+  starts when the image appears. Toggling fullscreen preserves that timer.
 
 ## Uploads
 

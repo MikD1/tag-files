@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p1  # p1 (high) | p2 | p3 (low)
 created: 2026-12-01
 ---
@@ -17,7 +17,7 @@ Increase the library search page size from 24 to 300 results so users can browse
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Library, search, collection and category pages show up to 300 results in grid and list view. The HTTP API accepts sizes through 300 and defaults to 24 for callers that omit the parameter.
 
 ---
 
@@ -42,8 +42,9 @@ Update the Library section in `docs/product/README.md`.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Raise the API maximum and request 300 results for each library page.
+- [x] Adapt pagination fixtures and validate order, boundaries and first-use expectations.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- After counting matches, return an empty page for requests beyond the end before computing the offset. This supports the largest documented page number with the new size.

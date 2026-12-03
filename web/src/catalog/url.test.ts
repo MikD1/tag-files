@@ -5,7 +5,7 @@ describe('public library URLs',()=>{
   const state=readLibrary(new URL('http://local/library?q=%D0%9A%D0%BE%D1%82%20%26%26%20!dog&photos=0&videos=0&sort=Random&page=3&seed=stable&collectionId=7'));
   expect(state.q).toBe('Кот && !dog'); expect(state.photos).toBe(false);expect(state.videos).toBe(false);
   expect(readLibrary(new URL(libraryURL(state),'http://local'))).toEqual(state);
-  expect(apiFilter(state)).toMatchObject({q:'Кот && !dog',collectionId:7,page:3,seed:'stable'});
+  expect(apiFilter(state)).toMatchObject({q:'Кот && !dog',collectionId:7,page:3,pageSize:300,seed:'stable'});
   expect(apiFilter(state)).not.toHaveProperty('kind');
  });
  it('does not silently round unsafe IDs/pages or mix saved expressions with query/kind',()=>{
