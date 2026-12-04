@@ -282,6 +282,13 @@ def update(args):
 
 
 def _update_locked(args, root):
+    # This updater explicitly selects compose.yml and its pinned installation
+    # receipt. A default override can select a newer pair than that receipt.
+    for name in ("compose.yaml", "compose.override.yml", "compose.override.yaml",
+                 "docker-compose.override.yml", "docker-compose.override.yaml"):
+        if os.path.lexists(root / name):
+            raise ValueError(f"{name} changes the active Compose configuration. Verify the images with docker compose config --images. "
+                             "For stable images run docker compose stop && docker compose pull && docker compose up -d")
     target_version = version(args.version)
     old = json.loads(read_regular(root / "installation.json"))
     if old.get("format") != 1 or old.get("state") not in ("prepared", "running"):

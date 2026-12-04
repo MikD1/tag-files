@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,11 @@ import (
 )
 
 const ControlPath = "/_tag-files/v1/library"
+
+// Older identity readers reject unknown JSON fields. Opt in to the release
+// field so both generations can continue to read the same private endpoint.
+const ReleaseIdentityMediaType = "application/vnd.tag-files.release-identity+json"
+
 const MaxControlBytes = 4096
 const accessHeader = "X-Tag-Files-Control-Access"
 const nonceHeader = "X-Tag-Files-Control-Nonce"
@@ -28,6 +34,7 @@ const signatureHeader = "X-Tag-Files-Control-Signature"
 var ErrAuthentication = errors.New("owned storage control authentication failed")
 var ErrBindingMismatch = errors.New("storage and library identity mismatch")
 var ErrProtocol = errors.New("incompatible owned storage control protocol")
+var stableRelease = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 type Identity struct {
 	Version   int    `json:"version"`
@@ -35,6 +42,7 @@ type Identity struct {
 	VolumeID  string `json:"volumeId"`
 	LibraryID string `json:"libraryId"`
 	Epoch     string `json:"epoch"`
+	Release   string `json:"release,omitempty"`
 }
 type Binding struct {
 	Version   int    `json:"version"`
@@ -102,6 +110,9 @@ func (c *Client) exchange(ctx context.Context, method, path string, body []byte)
 	req.Header.Set(accessHeader, c.access)
 	req.Header.Set(nonceHeader, domain.NewUUID())
 	req.Header.Set(signatureHeader, signature(c.secret, requestMessage(req, body)))
+	if method == http.MethodGet && path == ControlPath {
+		req.Header.Set("Accept", ReleaseIdentityMediaType)
+	}
 	if len(body) != 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -157,6 +168,22 @@ func (c *Client) request(ctx context.Context, method string, binding *Binding) (
 func (c *Client) Identity(ctx context.Context) (Identity, error) {
 	return c.request(ctx, http.MethodGet, nil)
 }
+
+// CheckRelease runs before the app creates or migrates its database.
+func (c *Client) CheckRelease(ctx context.Context, appRelease string) error {
+	if !stableRelease.MatchString(appRelease) {
+		return nil
+	}
+	identity, err := c.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	if stableRelease.MatchString(identity.Release) && strings.TrimPrefix(appRelease, "v") != strings.TrimPrefix(identity.Release, "v") {
+		return fmt.Errorf("app release %s and storage release %s differ; run docker compose pull && docker compose up -d to retry the update", appRelease, identity.Release)
+	}
+	return nil
+}
+
 func (c *Client) Bind(ctx context.Context, storageID, libraryID, volumeID string) (Identity, error) {
 	if domain.ValidateUUID(storageID) != nil || domain.ValidateUUID(libraryID) != nil || !ValidVolumeID(volumeID) {
 		return Identity{}, ErrProtocol

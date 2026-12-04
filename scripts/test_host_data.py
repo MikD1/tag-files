@@ -20,6 +20,46 @@ ROOT = Path(__file__).resolve().parent.parent
 @unittest.skipUnless(os.environ.get('TAG_FILES_DEPLOYMENT_INTEGRATION') == '1',
                      'set TAG_FILES_DEPLOYMENT_INTEGRATION=1 for disposable Docker host-data checks')
 class HostDataIntegration(unittest.TestCase):
+    def pull_new_pair(self, deployment, work, run, next_images):
+        # The publisher and Compose share this test daemon, so put the original
+        # tags back in its cache after publishing the next pair to loopback.
+        registry = run(['docker', 'run', '-d', '-p', '127.0.0.1::5000',
+                        'registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e']).strip()
+        self.addCleanup(run, ['docker', 'rm', '-fv', registry])
+        port = run(['docker', 'inspect', '-f', '{{(index (index .NetworkSettings.Ports "5000/tcp") 0).HostPort}}', registry]).strip()
+        prefix = f'127.0.0.1:{port}/fixture/tag-files'
+        images = {role: f'{prefix}-{role}:stable' for role in ('app', 'storage')}
+        label = 'tag-files.test-release'
+        for role, ref in images.items():
+            cid = run(['docker', 'compose', 'ps', '-aq', role], deployment).strip()
+            original = run(['docker', 'inspect', '-f', '{{.Image}}', cid]).strip()
+            empty = run(['docker', 'create', next_images[role]]).strip()
+            try:
+                candidate = run(['docker', 'commit', '--change', f'LABEL {label}=next', empty, ref]).strip()
+            finally:
+                run(['docker', 'rm', '-v', empty])
+            self.addCleanup(subprocess.run, ['docker', 'image', 'rm', candidate], capture_output=True)
+            self.addCleanup(subprocess.run, ['docker', 'image', 'rm', ref], capture_output=True)
+            run(['docker', 'push', ref])
+            run(['docker', 'tag', original, ref])
+
+        assets = work / 'channel-release'
+        run([ROOT / 'scripts/release-images', 'installer-assets', '--version', 'v0.1.3',
+             '--repository', 'fixture/tag-files', '--directory', assets])
+        overlay = (assets / 'compose.override.yml').read_text().replace('ghcr.io/fixture/tag-files', prefix)
+        (deployment / 'compose.override.yml').write_text(overlay)
+        settings = {path: hashlib.sha256((deployment / path).read_bytes()).digest()
+                    for path in ('.env', 'secrets/s3_access_key', 'secrets/s3_secret_key')}
+        self.assertEqual(set(run(['docker', 'compose', 'config', '--images'], deployment).splitlines()), set(images.values()))
+        run(['docker', 'compose', 'stop'], deployment)
+        run(['docker', 'compose', 'pull'], deployment)
+        run(['docker', 'compose', 'up', '-d'], deployment)
+        for role in images:
+            cid = run(['docker', 'compose', 'ps', '-q', role], deployment).strip()
+            self.assertEqual(run(['docker', 'inspect', '-f', '{{index .Config.Labels "' + label + '"}}', cid]).strip(), 'next')
+        for path, digest in settings.items():
+            self.assertEqual(hashlib.sha256((deployment / path).read_bytes()).digest(), digest, path)
+
     def test_installer_recreate_backup_update_and_restore_preserve_host_library(self):
         app = os.environ.get('TAG_FILES_APP_IMAGE', 'tag-files-app:local')
         storage = os.environ.get('TAG_FILES_STORAGE_IMAGE', 'tag-files-storage:local-check')
@@ -116,10 +156,11 @@ class HostDataIntegration(unittest.TestCase):
                 media = deployment / 'data/media'
                 marker = media / '.tag-files-storage.json'
 
-                def change_root_inode():
+                def change_root_inode(library):
                     # Only the disposable root inode changes. Move the original
                     # files back to their original names, including the marker.
-                    run(['docker', 'compose', 'stop'], deployment)
+                    run(['docker', 'compose', 'stop'], library)
+                    media = library / 'data/media'
                     old_root = work / ('previous-media-' + uuid.uuid4().hex)
                     media.rename(old_root)
                     media.mkdir(mode=0o700)
@@ -130,7 +171,7 @@ class HostDataIntegration(unittest.TestCase):
                 if legacy_storage:
                     old_marker = json.loads(marker.read_bytes())
                     self.assertEqual(old_marker['formatVersion'], 2)
-                    change_root_inode()
+                    change_root_inode(deployment)
                     run(['docker', 'compose', 'start', 'storage'], deployment)
                     deadline = time.monotonic() + 30
                     while 'different physical volume root' not in run(['docker', 'compose', 'logs', 'storage'], deployment):
@@ -152,7 +193,7 @@ class HostDataIntegration(unittest.TestCase):
                     for field in ('id', 'libraryId', 'volumeId'):
                         self.assertEqual(state[field], old_marker[field])
                     for _ in range(2):
-                        change_root_inode()
+                        change_root_inode(deployment)
                         run(['docker', 'compose', 'up', '--force-recreate', '-d'], deployment)
                         ready()
                         self.assertEqual(marker.read_bytes(), upgraded)
@@ -183,7 +224,37 @@ class HostDataIntegration(unittest.TestCase):
                 for route, expected in before.items():
                     self.assertEqual(request(route), expected)
                 self.assertEqual(request(content_url, raw=True), fixture)
-                print('Host data: installer, container recreation, full media bytes, update/cold backup, and nested restore passed')
+                library_id = request('/api/v1/system/status')['libraryId']
+                restored_marker = restored / 'data/media/.tag-files-storage.json'
+                restored_state = json.loads(restored_marker.read_bytes())
+                if legacy_storage:
+                    self.assertEqual(restored_state['formatVersion'], 2)
+                    change_root_inode(restored)
+                self.pull_new_pair(restored, work, run, {'app': app, 'storage': storage})
+                ready()
+                self.assertEqual(request('/api/v1/system/status')['libraryId'], library_id)
+                upgraded_state = json.loads(restored_marker.read_bytes())
+                self.assertEqual(upgraded_state['formatVersion'], 3)
+                for field in ('id', 'libraryId', 'volumeId'):
+                    self.assertEqual(upgraded_state[field], restored_state[field])
+                for route, expected in before.items():
+                    self.assertEqual(request(route), expected)
+                self.assertEqual(request(content_url, raw=True), fixture)
+                new_tag = request('/api/v1/tags', {'name': 'created-after-update'})
+                self.assertIn(new_tag['resource'], request('/api/v1/tags'))
+                run(['docker', 'compose', 'stop'], restored)
+                run([ROOT / 'tools/backup/cold-backup', 'backup', '--image', tool,
+                     '--app-container', project + '-app-1', '--storage-container', project + '-storage-1',
+                     '--metadata-directory', restored / 'data/metadata', '--storage-directory', restored / 'data/media',
+                     '--deployment', restored, '--destination', work / 'backups', '--generation', 'after-update'])
+                with tarfile.open(work / 'backups/after-update/deployment.tar') as config_archive:
+                    pinned = config_archive.extractfile('compose.override.yml').read().decode()
+                for role in ('app', 'storage'):
+                    image = run(['docker', 'inspect', '-f', '{{.Image}}', project + '-' + role + '-1']).strip()
+                    exact_id = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', image]).strip()
+                    self.assertIn(f'  {role}:\n    image: {exact_id}\n', pinned)
+                self.assertIn(':stable', (restored / 'compose.override.yml').read_text())
+                print('Host data: installer, container recreation, full media bytes, update/cold backup, nested restore and registry-backed Compose update passed')
             finally:
                 if (current / 'compose.yml').is_file():
                     subprocess.run(['docker', 'compose', 'down', '--volumes', '--timeout', '120'],

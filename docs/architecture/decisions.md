@@ -2,6 +2,19 @@
 
 Newest first. Only decisions that are costly to reverse or would surprise a newcomer. Replaced decisions are marked "Superseded", not deleted.
 
+## 2026-12-04 Compose pulls stable images for routine updates
+
+Local installations need to update on hosts that have only Docker. A Compose
+override selects the stable app and storage images. Older installations can
+enable it by adding one file. This keeps the base configuration available for
+pinned workflows. Owners choose when to take a cold backup, and restore uses
+the image IDs captured from the stopped containers.
+
+Publishing advances the two stable tags after verifying both architectures.
+The registry writes the tags separately, so a pull during publication can span
+releases. When both images report stable versions, the application rejects a
+mismatch before opening SQLite or starting a schema upgrade.
+
 ## 2026-12-04 Storage pairing survives a desktop file-share remount
 
 The volume ID recorded in SQLite also fences S3 requests and identifies a

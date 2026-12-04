@@ -39,6 +39,11 @@ type remote struct {
 
 func setup(t *testing.T) (application.Config, *remote) {
 	t.Helper()
+	return setupWithRelease(t, "")
+}
+
+func setupWithRelease(t *testing.T, release string) (application.Config, *remote) {
+	t.Helper()
 	const access, secret = "test-app-private-access", "test-app-private-secret"
 	storageRoot := t.TempDir()
 	installation, err := storageprofile.Prepare(storageRoot, aws.Credentials{AccessKeyID: access, SecretAccessKey: secret}, os.Getuid(), os.Getgid())
@@ -79,6 +84,9 @@ func setup(t *testing.T) (application.Config, *remote) {
 			return
 		}
 		identity := storageprotocol.Identity{Version: 1, StorageID: s.ID, VolumeID: s.VolumeID, LibraryID: s.LibraryID, Epoch: epoch}
+		if req.Method == http.MethodGet && req.Header.Get("Accept") == storageprotocol.ReleaseIdentityMediaType {
+			identity.Release = release
+		}
 		data, _ := json.Marshal(identity)
 		if req.URL.Path == storageprotocol.CapacityPath {
 			var expected storageprotocol.Binding
@@ -102,6 +110,47 @@ func setup(t *testing.T) (application.Config, *remote) {
 	// separately exercise the same factory with the actual pinned tools.
 	p.FFmpeg, p.FFprobe, p.MaxOutputBytes = "/bin/true", "/bin/true", 1024*1024
 	return application.Config{DataDir: t.TempDir(), Scratch: scratch.Config{Root: t.TempDir(), MaxBytes: 8 * 1024 * 1024}, Storage: objectstore.Config{Endpoint: peer.URL, Region: "us-east-1", Bucket: "tag-files", AccessKey: access, SecretKey: secret, HTTPClient: peer.Client()}, Media: p, Version: "test-build", ShutdownTimeout: time.Second}, r
+}
+
+func TestAppChecksAuthenticatedStorageReleaseBeforeOpeningLibrary(t *testing.T) {
+	for _, tt := range []struct {
+		name, appRelease, storageRelease string
+		wantError                        string
+	}{
+		{"matching", "v1.2.3", "v1.2.3", ""},
+		{"different", "v1.2.3", "v1.2.4", "docker compose pull"},
+		{"legacy storage", "v1.2.3", "", ""},
+		{"development storage", "v1.2.3", "development", ""},
+		{"development app", "development", "v1.2.3", ""},
+		{"unavailable storage", "v1.2.3", "", storageprotocol.ErrAuthentication.Error()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, r := setupWithRelease(t, tt.storageRelease)
+			c.Version = tt.appRelease
+			if tt.name == "unavailable storage" {
+				r.offline.Store(true) // The proxy returns an unsigned 503.
+			}
+			app, err := application.Open(ctx, c)
+			if app != nil {
+				defer app.Close()
+			}
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("expected %q, got %v", tt.wantError, err)
+			}
+			for _, root := range []string{c.DataDir, c.Scratch.Root} {
+				entries, err := os.ReadDir(root)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("startup wrote to %s: %v, %v", root, entries, err)
+				}
+			}
+		})
+	}
 }
 
 func guardedCache(t *testing.T, root string) string {

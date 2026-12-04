@@ -15,10 +15,10 @@ graph TB
   TagFiles@{ shape: rectangle, label: "Tag Files" }
   Github@{ shape: rectangle, label: "GitHub" }
   Legacy@{ shape: rectangle, label: "Legacy installation" }
-  Owner -. "`downloads setup.sh
-and migrate.sh`" .-> Github
+  Owner -. "`downloads the installer, update
+override or migration script`" .-> Github
   Owner -. "`[...]`" .-> TagFiles
-  TagFiles -. "`pulls images`" .-> Github
+  TagFiles -. "`pulls app and storage images`" .-> Github
   TagFiles -. "`starts the legacy MinIO on
 the original storage and
 reads metadata and objects`" .-> Legacy
@@ -39,7 +39,7 @@ graph TB
   Owner@{ icon: "fa:user", shape: rounded, label: "Library owner" }
   subgraph TagFiles["`Tag Files`"]
     TagFiles.Spa@{ shape: rounded, label: "Web UI" }
-    TagFiles.Installer@{ shape: rectangle, label: "Installer and maintenance scripts" }
+    TagFiles.Installer@{ shape: rectangle, label: "Deployment tools" }
     TagFiles.MigrateTool@{ shape: rectangle, label: "Migration tool" }
     TagFiles.App@{ shape: rectangle, label: "Application" }
     TagFiles.BackupTool@{ shape: rectangle, label: "Cold backup tool" }
@@ -64,8 +64,8 @@ pairs the library; queries capacity`" .-> TagFiles.Storage
   TagFiles.Storage -. "`[...]`" .-> TagFiles.Media
   TagFiles.MigrateTool -. "`writes migrated objects`" .-> TagFiles.Storage
   TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Media
-  TagFiles.Installer -. "`runs before an update`" .-> TagFiles.BackupTool
-  TagFiles.Installer -. "`pulls images`" .-> Github
+  TagFiles.Installer -. "`runs before a pinned update`" .-> TagFiles.BackupTool
+  TagFiles.Installer -. "`pulls app and storage images`" .-> Github
   TagFiles.MigrateTool -. "`starts the legacy MinIO on
 the original storage and
 reads metadata and objects`" .-> Legacy
@@ -105,7 +105,8 @@ and uploads parts`" .-> TagFilesApp.HttpApi
   TagFilesSpa -. "`loads media`" .-> TagFilesApp.MediaServe
   TagFilesApp.Lifecycle -. "`serves`" .-> TagFilesApp.HttpApi
   TagFilesApp.Lifecycle -. "`runs`" .-> TagFilesApp.Worker
-  TagFilesApp.Lifecycle -. "`verifies storage pairing at startup`" .-> TagFilesApp.Objects
+  TagFilesApp.Lifecycle -. "`checks the storage
+release and library pairing`" .-> TagFilesApp.Objects
   TagFilesApp.HttpApi -. "`runs queries and commands`" .-> TagFilesApp.Library
   TagFilesApp.HttpApi -. "`creates sessions and stores parts`" .-> TagFilesApp.Ingestion
   TagFilesApp.HttpApi -. "`deletes items`" .-> TagFilesApp.Derived

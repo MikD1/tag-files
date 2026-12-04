@@ -140,9 +140,24 @@ def regular_tree(root):
                 raise ValueError("deployment contains a symlink or nonregular entry")
 
 
-def copy_deployment(source, target):
+def pinned_override(data, images):
+    template = "services:\n  app:\n    image: {app}\n  storage:\n    image: {storage}\n"
+    text = data.decode("utf-8").replace("\r\n", "\n").removesuffix("\n") + "\n"
+    stable = template.format(app=r"(?P<repo>[a-z0-9._:/-]+)-app:stable", storage=r"(?P=repo)-storage:stable")
+    image_id = r"sha256:[0-9a-f]{64}"
+    if not (re.fullmatch(stable, text) or re.fullmatch(template.format(app=image_id, storage=image_id), text)):
+        raise ValueError("unsupported custom compose.override.yml; cold backup supports the Tag Files image override")
+    # A tag can move while the containers are stopped. Restore the exact
+    # images observed on the two containers that owned the archived data.
+    return template.format(app=images["app"]["Id"], storage=images["storage"]["Id"]).encode()
+
+
+def copy_deployment(source, target, images):
     """Copy only bounded configuration, never enumerate live data or scratch."""
     source = real_directory(source)
+    for name in ("compose.yaml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"):
+        if os.path.lexists(source / name):
+            raise ValueError("unsupported alternate Compose configuration in cold backup: " + name)
     target.mkdir(mode=0o700)
     total, count = 0, 0
 
@@ -166,12 +181,14 @@ def copy_deployment(source, target):
             data = stream.read(info.st_size + 1)
         if len(data) != info.st_size:
             raise ValueError("configuration changed during snapshot")
+        if relative == Path("compose.override.yml"):
+            data = pinned_override(data, images)
         output = target / relative
         output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         output.write_bytes(data)
         output.chmod(stat.S_IMODE(info.st_mode) & 0o777)
 
-    for name in (".env", "compose.yml", "installation.json"):
+    for name in (".env", "compose.yml", "compose.override.yml", "installation.json"):
         copy_file(Path(name))
     secrets = source / "secrets"
     if secrets.exists() or secrets.is_symlink():
@@ -295,7 +312,7 @@ def execute(args):
         with tempfile.TemporaryDirectory(prefix=".cold-backup-work-", dir=dest) as td:
             base += mount("bind", td, "/work", False) + ["--env", "TMPDIR=/work"]
             deployment = Path(td) / "deployment"
-            copy_deployment(source_deployment, deployment)
+            copy_deployment(source_deployment, deployment, images)
             (deployment / "secrets").mkdir(mode=0o700, exist_ok=True)
             # Capture the effective image filer config, rather than trusting a
             # similarly named host file. Extra overrides were refused above.

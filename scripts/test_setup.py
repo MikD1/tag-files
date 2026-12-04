@@ -40,6 +40,8 @@ elif args[:2] == ["image", "inspect"]:
     app = "app" in ref or ref == "sha256:" + "1" * 64
     if template == "{{.Id}}":
         print(config.get("app_id" if app else "storage_id", "sha256:" + ("1" if app else "2") * 64))
+    elif template == '{{index .Config.Labels "org.opencontainers.image.version"}}':
+        print(config.get("app_version" if app else "storage_version", "v1.3.0"))
     elif template == "{{.Os}} {{.Architecture}}":
         print(config.get("app_platform" if app else "storage_platform", "linux arm64"))
     else:
@@ -101,14 +103,14 @@ class SetupTests(unittest.TestCase):
             self.assertFalse(any(word in args for word in ("prune", "down", "rm", "rmi")), args)
             self.assertFalse(args[:2] in (["volume", "create"], ["volume", "rm"]), args)
 
-    def test_release_defaults_pull_pinned_images_and_start_without_host_build_tools(self):
+    def test_release_defaults_install_the_stable_pair_without_host_build_tools(self):
         result = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()
-        self.assertEqual([row for row in calls if row[0] == "pull"], [["pull", "ghcr.io/example/tag-files-app:1.2.3"], ["pull", "ghcr.io/example/tag-files-storage:1.2.3"]])
+        self.assertEqual([row for row in calls if row[0] == "pull"], [["pull", "ghcr.io/example/tag-files-app:stable"], ["pull", "ghcr.io/example/tag-files-storage:stable"]])
         root = self.home / "tag-files"
         bootstrap = next(row for row in calls if row[0] == "run")
-        self.assertEqual(bootstrap, ["run", "--rm", "--network", "none", "--user", "0:0", "--entrypoint", "storage-run", "--mount", "type=bind,src=" + str(root) + ",dst=/install", STORAGE, "setup", "--directory", "/install", "--version", "v1.2.3", "--app-image", APP, "--storage-image", STORAGE, "--project", "tag-files", "--port", "8080"])
+        self.assertEqual(bootstrap, ["run", "--rm", "--network", "none", "--user", "0:0", "--entrypoint", "storage-run", "--mount", "type=bind,src=" + str(root) + ",dst=/install", STORAGE, "setup", "--directory", "/install", "--version", "v1.3.0", "--app-image", APP, "--storage-image", STORAGE, "--project", "tag-files", "--port", "8080", "--updates-repository", "example/tag-files"])
         self.assertEqual(calls[-1], ["compose", "--project-directory", str(root), "--env-file", str(root / ".env"), "-f", str(root / "compose.yml"), "up", "-d", "--wait", "--wait-timeout", "180"])
         self.assertIn(["image", "inspect", "--format", "{{.Os}} {{.Architecture}}", APP], calls)
         self.assertIn(["image", "inspect", "--format", "{{.Os}} {{.Architecture}}", STORAGE], calls)
@@ -119,6 +121,27 @@ class SetupTests(unittest.TestCase):
         self.assertIn("Temporary workspace: " + str(root / "scratch"), result.stdout)
         self.assertIn("docker compose up -d", result.stdout)
         self.assert_safe()
+
+    def test_stable_channel_requires_matching_stable_oci_versions_before_setup(self):
+        for app_version, storage_version in (("v1.3.0", "v1.2.3"), ("v1.3.0-rc.1", "v1.3.0-rc.1"), ("", "")):
+            with self.subTest(app_version=app_version, storage_version=storage_version):
+                self.log.unlink(missing_ok=True)
+                result = self.run_setup(config={"app_version": app_version, "storage_version": storage_version})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any(row[0] == "run" for row in self.calls()))
+                self.assertFalse((self.home / "tag-files").exists())
+
+    def test_explicit_release_custom_and_offline_installs_keep_pinned_setup(self):
+        for flags, refs in ((["--version", "v1.2.2"], ["ghcr.io/example/tag-files-app:1.2.2", "ghcr.io/example/tag-files-storage:1.2.2"]),
+                            (["--app-image", "custom-app:local"], ["custom-app:local", "ghcr.io/example/tag-files-storage:1.2.3"]),
+                            (["--skip-pull"], [])):
+            with self.subTest(flags=flags):
+                self.log.unlink(missing_ok=True)
+                result = self.run_setup(*flags, "--directory", str(self.root / flags[0]))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([row[-1] for row in self.calls() if row[0] == "pull"], refs)
+                self.assertNotIn("--updates-repository", next(row for row in self.calls() if row[0] == "run"))
+                self.assertNotIn(":stable", str(self.calls()))
 
     def test_relative_directory_starting_with_hyphen_is_treated_as_a_path(self):
         result = self.run_setup("--directory", "-library")

@@ -1,0 +1,5 @@
+services:
+  app:
+    image: ghcr.io/@TAG_FILES_REPOSITORY@-app:stable
+  storage:
+    image: ghcr.io/@TAG_FILES_REPOSITORY@-storage:stable

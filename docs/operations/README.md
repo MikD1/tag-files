@@ -8,7 +8,7 @@ Building from source and running checks: [development](development.md).
 
 | Environment | Where | How it is deployed |
 |---|---|---|
-| Local installation | Owner's machine with Docker (Linux amd64/arm64, or Docker Desktop); `http://localhost:8080`, loopback only | `setup.sh` from the latest stable release; updates with `scripts/update` |
+| Local installation | Owner's machine with Docker (Linux amd64/arm64, or Docker Desktop), loopback at `http://localhost:8080` | Install with `setup.sh` and update with Docker Compose |
 | Release channel | GitHub Releases and `ghcr.io/mikd1/tag-files-{app,storage,migrate}` | `Publish` workflow on a `v*` tag |
 | Development | Developer machine | Source builds and disposable libraries, see [development](development.md) |
 
@@ -16,13 +16,13 @@ Building from source and running checks: [development](development.md).
 
 ### Fresh installation
 
-Follow [the quick start](../../README.md#install-and-run). `setup.sh` checks that
-the Docker daemon and the images are linux amd64 or arm64, pulls the versioned
-app and storage images (unless `--skip-pull`), and runs `storage-run setup`
-inside the storage image with `--network none` to generate the deployment files
-and random credentials. It then runs `docker compose up -d --wait` (180 s
-timeout). Options: `--directory`, `--port` (8080), `--project` (`tag-files`),
-`--version`, `--app-image`, `--storage-image`, `--skip-pull`, `--help`.
+Follow [the quick start](../../README.md#install-and-run). By default `setup.sh`
+pulls the public `:stable` app and storage images, checks their platform
+(linux amd64 or arm64) and matching release labels, and records the exact
+local image IDs. It runs `storage-run setup` with `--network none` to generate
+the deployment files and credentials, then starts the checked pair and waits
+up to 180 seconds for readiness. Supplying `--version`, an image override or
+`--skip-pull` keeps the installation pinned. `sh setup.sh --help` lists all options.
 
 The installer refuses a non-empty or symlinked directory, a Compose project that
 already has containers or volumes, and the named volumes `<project>_app_data`,
@@ -30,9 +30,9 @@ already has containers or volumes, and the named volumes `<project>_app_data`,
 directory; inspect it or choose a new directory before running again. If only the
 Compose start failed, the configuration is kept and `docker compose up -d` retries.
 
-The root `compose.yml` is the single deployment template. It is bundled in the
-storage image and attached to stable releases. The app image contains the web
-assets and FFmpeg/FFprobe.
+The base `compose.yml` and the image-only `compose.override.yml` are bundled in
+the storage image and attached to stable releases. The app image contains the
+web assets and FFmpeg/FFprobe.
 
 ### Layout
 
@@ -43,7 +43,7 @@ Configuration and all library data live in `$HOME/tag-files` by default
 - `data/media/`: complete SeaweedFS native state and media.
 - `scratch/`: disposable processing workspace.
 - `secrets/`: storage credentials.
-- `compose.yml`, `.env`, `installation.json` and `updates/`: configuration and receipts.
+- `compose.yml`, `compose.override.yml` (when enabled), `.env`, `installation.json` and optional `updates/`: configuration and receipts.
 
 The installer creates `data`, `data/metadata`, `data/media`, `scratch` and
 `secrets` with mode 0700, owned by the directory's owner, and records that owner
@@ -60,19 +60,14 @@ application-managed data.
 Use the deployment directory for every Compose command:
 
 ```sh
-deployment="$HOME/tag-files"
-compose() {
-  docker compose --project-directory "$deployment" --env-file "$deployment/.env" \
-    -f "$deployment/compose.yml" "$@"
-}
-compose ps
-compose logs --tail 100 app storage
+cd "$HOME/tag-files"
+docker compose ps
+docker compose logs --tail 100 app storage
 ```
 
-For everyday start and stop, `cd "$deployment"` and run `docker compose stop` or
-`docker compose up -d`. Compose starts storage first and waits for its health
-check. Use `stop`, not `down`: backups and updates need the stopped containers.
-Removing containers keeps the host directories.
+For everyday start and stop, run `docker compose stop` or `docker compose up -d`
+there. Compose discovers the override by filename, starts storage first and
+waits for its health check. Using `stop` keeps the containers available for backup.
 
 On Docker Desktop, keep the deployment at its original path on the same file
 share. `docker compose up -d` reuses the saved library and volume IDs after a VM
@@ -80,9 +75,37 @@ restart. For a move to a new directory or disk, use the cold restore procedure.
 
 ### Updates
 
+Run this in the deployment directory. This procedure applies to libraries with
+the `app` and `storage` services. For a legacy installation using MinIO, follow
+the [migration guide](migration.md). For an existing two-service installation
+or a completed migration, first save [compose.override.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.override.yml)
+beside the installed `compose.yml`. Do this once. The default installer already
+writes this file. If you have a custom override, merge the two image settings
+into it. Run `docker compose config --images` to check that both GHCR names
+end in `:stable`.
+
+```sh
+docker compose stop && docker compose pull && docker compose up -d
+```
+
+Docker fetches the two images anonymously and starts them on the existing
+mounts. The update needs only Docker with Compose. The owner chooses when to
+make a [cold backup](#backups-and-restore). On Docker Desktop, the updated
+storage also recognizes the existing library at its original shared path and
+upgrades a stale format 2 marker in place after checking the native files.
+
+If the pull fails, retry the command. To resume the previous containers before
+running `up`, use `docker compose start`. If startup reports different app and
+storage release versions, retry `docker compose pull && docker compose up -d`
+once publication finishes. After a successful update, restoring an earlier
+database or storage format requires its matching pre-update backup.
+
+#### Pinned installations with a verified pre-update backup
+
 `scripts/update` needs a source checkout, Python 3, the target app and storage
 images, and a backup tool that supports the installed SQLite schema and storage
-format. Build the backup tool before starting the update.
+format. It operates on deployments with only the base Compose file. Build the
+backup tool before starting this update and set `deployment` to the installed directory.
 
 **If Docker Desktop already refuses the old storage marker**, check that the
 storage container still mounts the original `data/media` directory. For a paired
@@ -94,7 +117,7 @@ old image reports `storage marker belongs to a different physical volume root`.
 docker build -f tools/backup/Dockerfile -t tag-files-cold-backup:installed .
 ```
 
-For an ordinary update, use the tool from the **currently installed** version.
+For other pinned updates, use the tool from the **currently installed** version.
 
 ```sh
 installed=../tag-files-installed
@@ -113,11 +136,6 @@ scripts/update --directory "$deployment" --version VERSION \
   --backup-tool-image tag-files-cold-backup:installed \
   --backup-destination "$HOME/tag-files-backups"
 ```
-
-The updated storage image checks the existing profile and native files before
-upgrading a stale marker in place. It keeps the SQLite pairing and media. Format
-3 requires the updated storage image. A pre-update format 2 backup can still
-start with the image recorded in its archive after a cold restore.
 
 Replace the uppercase values, and keep a checkout of each installed version for
 the next update's backup tool. The version must be strictly newer than the
@@ -161,13 +179,15 @@ development build before the tag exists.
 The `Publish` workflow promotes the tested images to
 `ghcr.io/mikd1/tag-files-app:0.21.0`, `ghcr.io/mikd1/tag-files-storage:0.21.0` and
 `ghcr.io/mikd1/tag-files-migrate:0.21.0`. Every stable publication also moves the
-`0.21` and `latest` tags, even for an older patch line. Native checks include a
+`0.21` and `latest` tags, even for an older patch line. The separate `:stable`
+tag on app and storage advances only to the same or a higher stable release.
+Publication of this pair is serialized across releases. Native checks include a
 migration rehearsal on disposable SQLite/MinIO libraries, which checks that the
 old installation stays unchanged as the rollback point, before the image
 identities are sealed. After publication the workflow creates the release and
-attaches `setup.sh`, `compose.yml`, `migrate.sh`, `migration.env` and
-`SHA256SUMS`. The installer embeds the release version and pins the pulled image
-IDs in `.env`.
+attaches `setup.sh`, `compose.yml`, `compose.override.yml`, `migrate.sh`,
+`migration.env` and `SHA256SUMS`. The override contains the repository's
+public app and storage image names.
 
 Publishing a release on GitHub's Releases page also runs the workflow.
 Prerelease tags such as `v0.21.0-rc.1` publish only version-specific images and a
@@ -187,7 +207,9 @@ scripts/release-images installer-assets --version v0.21.0 \
 
 The installer writes `.env` with `COMPOSE_PROJECT_NAME`, the exact
 `TAG_FILES_APP_IMAGE` and `TAG_FILES_STORAGE_IMAGE` IDs, `TAG_FILES_PORT`,
-`TAG_FILES_MIN_FREE_BYTES` and `TAG_FILES_UID`/`TAG_FILES_GID`. Compose publishes
+`TAG_FILES_MIN_FREE_BYTES` and `TAG_FILES_UID`/`TAG_FILES_GID`. The override
+selects the stable images. After a Compose update, the IDs in `.env` and the
+installation receipt still describe the original installation. Compose publishes
 the app only on `127.0.0.1:${TAG_FILES_PORT}`; storage is reachable only on the
 internal Compose network.
 
@@ -225,17 +247,22 @@ disk space and inodes on the host filesystem and in Docker.
 
 ## Backups and restore
 
-Backups are cold: both services stopped, made with `tools/backup/cold-backup`.
-No backup-tool image is published. Use a source checkout at the installed
-version, Python 3, and a tool image built from it (backup, verify and restore
-all require the same schema version). The app and storage containers must exist
-and be stopped. For a migrated installation, use its project's container names
-instead of `tag-files-*-1`.
+The separate `tools/backup/cold-backup` command archives both stopped services.
+Use Python 3, a host script that supports the installed Compose configuration,
+and a backup image built from source for the installed schema and storage
+format. To identify the running app release, run this in the deployment directory:
+
+```sh
+docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -aq app)"
+```
+
+Use the checkout of that version for the commands below. Set `deployment` to
+the installed directory. Keep both service containers present. For a migrated
+installation substitute its project's container names for `tag-files-*-1`.
 
 ```sh
 docker build -f tools/backup/Dockerfile -t tag-files-cold-backup:local .
-compose stop app
-compose stop storage
+(cd "$deployment" && docker compose stop)
 tools/backup/cold-backup backup --image tag-files-cold-backup:local \
   --app-container tag-files-app-1 --storage-container tag-files-storage-1 \
   --metadata-directory "$deployment/data/metadata" \
@@ -252,7 +279,9 @@ A complete generation contains native metadata and storage archives, deployment
 configuration and secrets, a checked SQLite snapshot, per-file hashes and a
 `complete` marker; `backup` verifies it before publishing. A `.part` directory is
 incomplete. The generation is private. Keep the exact recorded app, storage and
-tool images with it.
+tool images with it. For installations using the standard image override, the
+host script writes the stopped containers' exact image IDs into the archived
+override, keeping the live override untouched. Custom overrides require review.
 
 Restore into fresh host directories with both services stopped. The output
 directory may contain only the empty data directories created below:
@@ -282,31 +311,31 @@ original deployment before starting the restored one. Start storage first and
 check it:
 
 ```sh
-deployment="$restored"
-compose up -d --wait storage
-compose exec -T storage storage-run check
+(cd "$restored" && docker compose up -d --wait storage && docker compose exec -T storage storage-run check)
 ```
 
 Then validate object hashes, metadata and unfinished parts. Exercise application
 recovery and browser workflows on a second restored copy before using the
 verified pair. `tools/backup/check-drill` runs the isolated backup/restore
-integration suite.
+integration suite. The restored override pins the archived image pair for
+ordinary Compose startup. To resume stable updates after validating the
+restore, replace this pinned override with the release file from [Updates](#updates).
 
 ## Monitoring and logs
 
-- `compose ps` and `compose logs --tail 100 app storage` in the deployment.
+- `docker compose ps` and `docker compose logs --tail 100 app storage` in the deployment.
 - `/health/live`: 200 while the process runs.
 - `/health/ready`: 200 only when the app is serving and SQLite and storage answer
   within 3 s; otherwise 503. `tag-files check` uses it as the app health check;
   `storage-run check` is the storage health check.
 - `/api/v1/system/status`: app, schema and format versions, library ID, job queue
   counts and disk capacity for metadata, scratch and storage.
-- Update receipts: `updates/<timestamp>-<uuid>/operation.json`.
+- `scripts/update` receipts: `updates/<timestamp>-<uuid>/operation.json`.
 
 ## Runbooks
 
 - [Migrate a legacy installation](migration.md), including interruption and
   recovery.
 - Failed setup: see [fresh installation](#fresh-installation).
-- Failed or blocked update: see [updates](#updates); restore from the backup the
-  update made if needed.
+- Failed or blocked update: follow [Updates](#updates) for pull and startup
+  retries. Use a verified pre-update backup if a rollback is needed.

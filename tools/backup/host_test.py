@@ -122,9 +122,46 @@ class SafetyTests(unittest.TestCase):
             (update / "before" / ".env").write_text("OWNER=999\n")
             (update / "native-media").mkdir()
             (update / "native-media" / "alias").symlink_to(root / "missing")
-            module.copy_deployment(source, target)
+            module.copy_deployment(source, target, {})
             self.assertEqual(sorted(str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()),
                              [".env", "compose.yml", "installation.json", "updates/fixture/before/.env", "updates/fixture/operation.json"])
+
+    def test_backup_pins_effective_images_after_compose_pull(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            source = root / "deployment"
+            source.mkdir()
+            images = {role: {"Id": "sha256:" + digit * 64} for role, digit in (("app", "2"), ("storage", "3"))}
+            env = "TAG_FILES_APP_IMAGE=sha256:" + "0" * 64 + "\nTAG_FILES_STORAGE_IMAGE=sha256:" + "1" * 64 + "\n"
+            (source / ".env").write_text(env)
+            override = source / "compose.override.yml"
+            channel = "services:\n  app:\n    image: localhost:5000/org/test-app:stable\n  storage:\n    image: localhost:5000/org/test-storage:stable\n"
+            override.write_text(channel)
+            expected = channel.replace("localhost:5000/org/test-app:stable", images["app"]["Id"]).replace(
+                "localhost:5000/org/test-storage:stable", images["storage"]["Id"])
+
+            first = root / "first"
+            module.copy_deployment(source, first, images)
+            self.assertEqual(override.read_text(), channel)
+            self.assertEqual((first / ".env").read_text(), env)
+            self.assertEqual((first / "compose.override.yml").read_text(), expected)
+
+            second = root / "second"
+            module.copy_deployment(first, second, images)
+            self.assertEqual((second / "compose.override.yml").read_text(), expected)
+
+    def test_backup_refuses_unsupported_compose_overrides(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            source = root / "deployment"
+            source.mkdir()
+            for name in ("compose.override.yml", "compose.override.yaml", "docker-compose.override.yml"):
+                with self.subTest(name=name):
+                    custom = source / name
+                    custom.write_text("services:\n  app:\n    volumes: [extra:/important]\n")
+                    with self.assertRaisesRegex(ValueError, "Compose configuration|compose.override.yml"):
+                        module.copy_deployment(source, root / name, {})
+                    custom.unlink()
 
     def test_configuration_snapshot_rejects_symlink_config_and_oversized_files(self):
         with tempfile.TemporaryDirectory() as td:
@@ -134,12 +171,12 @@ class SafetyTests(unittest.TestCase):
             config = source / "compose.yml"
             config.symlink_to(root / "missing")
             with self.assertRaises(ValueError):
-                module.copy_deployment(source, root / "snapshot-link")
+                module.copy_deployment(source, root / "snapshot-link", {})
             config.unlink()
             with config.open("wb") as stream:
                 stream.truncate(4 * 1024 * 1024 + 1)
             with self.assertRaises(ValueError):
-                module.copy_deployment(source, root / "snapshot-large")
+                module.copy_deployment(source, root / "snapshot-large", {})
 
     def arguments(self, root, command, metadata, storage):
         return SimpleNamespace(command=command, image="backup-tool", app_container="app", storage_container="storage",

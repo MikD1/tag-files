@@ -160,13 +160,13 @@ class MigrationHostTests(unittest.TestCase):
         self.env.write_text('SOURCE_DIR=' + str(self.source) + '\nTARGET_DIR=' + str(self.target) + '\n')
         self.log = self.root / 'docker.jsonl'
 
-    def run_script(self, *args, config=None):
+    def run_script(self, *args, config=None, skip_pull=True):
         env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'], STUB_LOG=str(self.log),
                    STUB_SOURCE=str(self.source), STUB_TARGET=str(self.target), STUB_STATE=str(self.stub_state),
                    STUB_CONFIG=json.dumps(config or {}))
         return subprocess.run(['sh', str(SCRIPT), '--version', '1.2.3', '--app-image', 'app:local',
                                '--storage-image', 'storage:local', '--migration-image', 'migrate:local',
-                               '--skip-pull', '--project', 'fixture', '--env-file', str(self.env), *args],
+                               *(['--skip-pull'] if skip_pull else []), '--project', 'fixture', '--env-file', str(self.env), *args],
                               capture_output=True, text=True, env=env, timeout=120)
 
     def calls(self):
@@ -277,9 +277,12 @@ class MigrationHostTests(unittest.TestCase):
         self.assertFalse((self.stub_state / 'minio-running').exists())
         self.assertFalse((self.stub_state / 'network').exists())
         self.log.unlink()
+        (self.target / 'compose.override.yml').write_text('services: {}\n')
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(any('setup' in c for c in self.calls()))
+        self.assertTrue(any(c[0] == 'compose' and 'up' in c and c[-1] == 'app' and
+                            c[c.index('-f') + 1] == str(self.target / 'compose.yml') for c in self.calls()))
 
     def test_failing_catalog_creates_no_target(self):
         r = self.run_script(config={'catalog_fail': True})
@@ -422,6 +425,27 @@ class MigrationHostTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(any('auto' in c or 'prepare' in c or 'catalog' in c for c in self.calls()))
         self.assertFalse(any(c[0] == 'run' and '--detach' in c for c in self.calls()))
+
+    def test_completed_run_with_compose_override_never_restarts_pinned_release(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.log.unlink()
+        self.source.rename(self.root / 'retired source')
+        progress = (self.work / 'progress.json').read_bytes()
+        for name in ('compose.yaml', 'compose.override.yml', 'compose.override.yaml',
+                     'docker-compose.override.yml', 'docker-compose.override.yaml'):
+            with self.subTest(name=name):
+                override = self.target / name
+                override.write_text('services: {}\n')
+                r = self.run_script(skip_pull=False)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn('docker compose up -d', r.stdout)
+                self.assertIn(str(self.target), r.stdout)
+                self.assertIn(str(self.work / 'report.txt'), r.stdout)
+                self.assertNotIn('Tag Files is ready', r.stdout)
+                self.assertEqual(self.calls(), [])
+                self.assertEqual((self.work / 'progress.json').read_bytes(), progress)
+                override.unlink()
 
     def test_failed_discovery_is_retriable_after_source_is_stopped(self):
         r = self.run_script(config={'discover_fail': True})

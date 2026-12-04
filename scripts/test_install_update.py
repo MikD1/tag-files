@@ -117,6 +117,20 @@ class InstallUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):deployment.install(args)
         self.assertEqual((root/"sentinel").read_text(),"keep")
         with self.assertRaises(ValueError):deployment.install(self.args(directory=str(self.root/"latest"),no_pull=False,app_image="app:latest"))
+    def test_versioned_updater_refuses_to_bypass_compose_override(self):
+        root = self.prepare()
+        original = (root / ".env").read_bytes()
+        for name in ("compose.yaml", "compose.override.yml", "compose.override.yaml",
+                     "docker-compose.override.yml", "docker-compose.override.yaml"):
+            with self.subTest(name=name):
+                (root / name).write_text("services: {}\n")
+                with self.assertRaisesRegex(ValueError, 'active Compose configuration'):
+                    deployment.update(self.args(version="v1.1.0"))
+                self.assertEqual(self.docker.stopped, [])
+                self.assertFalse((root / "updates").exists())
+                self.assertEqual((root / ".env").read_bytes(), original)
+                (root / name).unlink()
+
     def test_unavailable_update_image_never_stops_current_services(self):
         root=self.prepare();original=(root/".env").read_bytes();self.docker.running=True;self.docker.fail_pull=True
         with self.assertRaises(ValueError):deployment.update(self.args(version="v1.1.0",app_image="app:v1.1.0",storage_image="storage:v1.1.0",no_pull=False))

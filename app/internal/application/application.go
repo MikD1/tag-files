@@ -113,6 +113,13 @@ func Open(ctx context.Context, c Config) (_ *App, err error) {
 	if err != nil {
 		return nil, err
 	}
+	control, err := storageprotocol.NewClient(c.Storage.Endpoint, c.Storage.AccessKey, c.Storage.SecretKey, c.Storage.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+	if err := control.CheckRelease(ctx, c.Version); err != nil {
+		return nil, err
+	}
 	a := &App{done: make(chan struct{}), timeout: c.ShutdownTimeout}
 	defer func() {
 		if err != nil {
@@ -137,10 +144,6 @@ func Open(ctx context.Context, c Config) (_ *App, err error) {
 	}
 	if contains(dataPath, scratchPath) || contains(scratchPath, dataPath) {
 		return nil, domain.Invalid("runtime", "Library data and scratch must have separate roots")
-	}
-	control, err := storageprotocol.NewClient(c.Storage.Endpoint, c.Storage.AccessKey, c.Storage.SecretKey, c.Storage.HTTPClient)
-	if err != nil {
-		return nil, err
 	}
 	pair, err := librarybinding.Ensure(ctx, a.db, control)
 	if err != nil {

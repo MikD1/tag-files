@@ -3,6 +3,7 @@
 package deploymentinit
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,6 +34,7 @@ func Run(args []string) error {
 	storage := flags.String("storage-image", "", "exact storage image ID")
 	project := flags.String("project", "tag-files", "Compose project name")
 	port := flags.Int("port", 8080, "loopback application port")
+	updatesRepository := flags.String("updates-repository", "", "GHCR owner/repository for Compose updates")
 	templatePath := flags.String("compose-file", composeFile, "bundled Compose template")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("invalid setup arguments")
@@ -50,6 +52,21 @@ func Run(args []string) error {
 	template, err := readTemplate(*templatePath)
 	if err != nil {
 		return err
+	}
+	var override []byte
+	if *updatesRepository != "" {
+		if !regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$`).MatchString(*updatesRepository) {
+			return errors.New("invalid updates repository")
+		}
+		override, err = readTemplate(filepath.Join(filepath.Dir(*templatePath), "compose.override.yml"))
+		if err != nil {
+			return err
+		}
+		placeholder := []byte("@TAG_FILES_REPOSITORY@")
+		if bytes.Count(override, placeholder) != 2 {
+			return errors.New("invalid Compose update template")
+		}
+		override = bytes.ReplaceAll(override, placeholder, []byte(*updatesRepository))
 	}
 	path := filepath.Clean(*directory)
 	info, err := os.Lstat(path)
@@ -100,13 +117,13 @@ func Run(args []string) error {
 	if err := write(incomplete, []byte("Setup did not complete. Preserve this directory for inspection; do not reinitialize it.\n"), 0600); err != nil {
 		return fmt.Errorf("cannot claim setup directory; inspect it before retrying: %w", err)
 	}
-	if err := prepare(root, dir, write, uid, gid, *version, *project, *port, *app, *storage, template); err != nil {
+	if err := prepare(root, dir, write, uid, gid, *version, *project, *port, *app, *storage, template, override); err != nil {
 		return fmt.Errorf("setup incomplete; preserve the directory for inspection: %w", err)
 	}
 	return nil
 }
 
-func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode) error, uid, gid int, version, project string, port int, app, storage string, template []byte) error {
+func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode) error, uid, gid int, version, project string, port int, app, storage string, template, override []byte) error {
 	// A competing initializer or unexpected writer must never turn a nonempty
 	// directory into an installation. The exclusive marker also fences retries.
 	if _, err := dir.Seek(0, 0); err != nil {
@@ -159,6 +176,11 @@ func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode
 		}
 		hash := sha256.Sum256(data)
 		files[name] = hex.EncodeToString(hash[:])
+	}
+	if override != nil {
+		if err := write("compose.override.yml", override, 0600); err != nil {
+			return err
+		}
 	}
 	images := map[string]any{}
 	for role, id := range map[string]string{"app": app, "storage": storage} {

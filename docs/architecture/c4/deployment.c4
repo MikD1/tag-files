@@ -5,7 +5,7 @@ deployment {
       node browser 'Browser' 'Opens http://localhost:8080 (installer --port)' {
         instanceOf tagFiles.spa
       }
-      node compose 'Docker Compose project' 'Default project tag-files; images pinned by ID in .env' {
+      node compose 'Docker Compose project' 'Default project tag-files. With the stable image override, owners run docker compose stop, pull and up -d. The base configuration pins image IDs.' {
         node appService 'app service' 'Published only on 127.0.0.1; networks frontend and internal library; read-only root filesystem; host UID/GID' {
           instanceOf tagFiles.app
         }
@@ -13,7 +13,7 @@ deployment {
           instanceOf tagFiles.storage
         }
       }
-      node deploymentDir 'Deployment directory' '$HOME/tag-files by default: compose.yml, .env, secrets/, receipts, bind-mounted data' {
+      node deploymentDir 'Deployment directory' '$HOME/tag-files by default, with compose.yml, the optional compose.override.yml, .env, secrets, receipts and bind-mounted data' {
         instanceOf tagFiles.db
         instanceOf tagFiles.media
         instanceOf tagFiles.scratch

@@ -13,6 +13,9 @@ import (
 	"github.com/mikd1/tag-files/app/internal/storageprotocol"
 )
 
+// Set by the storage image build alongside the app's version.
+var releaseVersion = "development"
+
 func pairingGate(p *Installation, credentials aws.Credentials, epoch string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == storageprotocol.ControlPath || r.URL.Path == storageprotocol.CapacityPath {
@@ -114,6 +117,10 @@ func serveControl(w http.ResponseWriter, r *http.Request, p *Installation, crede
 		reply(405, []byte(`{"error":"method_not_allowed"}`))
 		return
 	}
-	body, _ := json.Marshal(storageprotocol.Identity{Version: 1, StorageID: state.ID, LibraryID: state.LibraryID, Epoch: epoch, VolumeID: state.VolumeID})
+	identity := storageprotocol.Identity{Version: 1, StorageID: state.ID, LibraryID: state.LibraryID, Epoch: epoch, VolumeID: state.VolumeID}
+	if r.Method == http.MethodGet && r.Header.Get("Accept") == storageprotocol.ReleaseIdentityMediaType {
+		identity.Release = releaseVersion
+	}
+	body, _ := json.Marshal(identity)
 	reply(200, body)
 }
