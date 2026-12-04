@@ -75,8 +75,6 @@ for path in "$SOURCE_DIR" "$TARGET_DIR"; do
     case "$path" in /|*','*|*'
 '*) fail 'directories cannot be / or contain commas or newlines' ;; esac
 done
-[ -d "$SOURCE_DIR" ] && [ ! -L "$SOURCE_DIR" ] || fail 'SOURCE_DIR must be an existing real deployment directory'
-source=$(CDPATH= cd -P "$SOURCE_DIR" && pwd -P) || fail 'cannot resolve SOURCE_DIR'
 [ ! -L "$TARGET_DIR" ] || fail 'TARGET_DIR must not be a symlink'
 target_leaf=${TARGET_DIR##*/} target_parent=${TARGET_DIR%/*}
 [ -n "$target_leaf" ] && [ "$target_leaf" != . ] && [ "$target_leaf" != .. ] || fail 'TARGET_DIR must name a new deployment directory'
@@ -84,10 +82,37 @@ target_leaf=${TARGET_DIR##*/} target_parent=${TARGET_DIR%/*}
 [ -d "$target_parent" ] || fail 'the parent of TARGET_DIR must already exist'
 target_parent=$(CDPATH= cd -P "$target_parent" && pwd -P) || fail 'cannot resolve target parent'
 case "$target_parent" in /) target=/$target_leaf ;; *) target=$target_parent/$target_leaf ;; esac
-case "$target/" in "$source/"*) fail 'target must be outside the source deployment' ;; esac
-case "$source/" in "$target/"*) fail 'source must be outside the target deployment' ;; esac
 work=$target.migration
 [ ! -L "$work" ] || fail 'migration state must not be a symlink'
+# The migration starts its target with the original release throughout a retry.
+# The standalone release file can instead resolve a newer pair from the registry.
+active_config=
+if [ -f "$work/state.json" ] && [ -f "$target/compose.yml" ]; then
+    [ ! -L "$target/compose.yml" ] || fail 'target compose.yml must be a regular file'
+    if grep -Eq "^[[:blank:]]*image:[[:blank:]]*['\"]?[[:alnum:]._:/-]+-(app|storage):stable['\"]?[[:space:]]*(#.*)?$" "$target/compose.yml"; then
+        active_config=compose.yml
+        [ -f "$work/verified.json" ] || fail 'migration is incomplete. Restore its original pinned compose.yml before resuming the migration'
+    fi
+fi
+if [ -f "$work/verified.json" ]; then
+    for override in compose.yaml compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+        if [ -e "$target/$override" ] || [ -L "$target/$override" ]; then
+            active_config=$override
+            break
+        fi
+    done
+    if [ -n "$active_config" ]; then
+        [ ! -L "$work/verified.json" ] && [ -f "$work/state.json" ] && [ ! -L "$work/state.json" ] || fail 'invalid migration completion state'
+        printf 'A migration completion receipt is present. The deployment in %s now uses %s.\n' "$target" "$active_config"
+        printf 'To start the service, open that directory and run: docker compose up -d\n'
+        printf 'Migration report: %s/report.txt\n' "$work"
+        exit 0
+    fi
+fi
+[ -d "$SOURCE_DIR" ] && [ ! -L "$SOURCE_DIR" ] || fail 'SOURCE_DIR must be an existing real deployment directory'
+source=$(CDPATH= cd -P "$SOURCE_DIR" && pwd -P) || fail 'cannot resolve SOURCE_DIR'
+case "$target/" in "$source/"*) fail 'target must be outside the source deployment' ;; esac
+case "$source/" in "$target/"*) fail 'source must be outside the target deployment' ;; esac
 if [ -e "$target" ]; then
     [ -d "$target" ] || fail 'TARGET_DIR must be a new directory'
     if [ ! -f "$work/state.json" ]; then
@@ -420,6 +445,11 @@ ready_message() {
     printf 'The stopped old installation is the rollback point. It still holds the files listed in %s/not-migrated.jsonl.\n' "$work"
     printf 'Keep it stopped, and keep it until you no longer need those files or a rollback.\n'
     printf 'To start again, open the deployment directory and run: docker compose up -d\n'
+    case "$MIGRATE_REPOSITORY" in
+        @*) ;;
+        *) printf 'For a standard installation using data/metadata, data/media and scratch, replace compose.yml once with https://github.com/%s/releases/latest/download/compose.yml\n' "$MIGRATE_REPOSITORY"
+           printf 'If you customized Compose or use named volumes, keep your file and copy the two service image values from the release file.\n' ;;
+    esac
 }
 if [ -f "$work/verified.json" ]; then
     target_helper completed || fail 'completed migration receipt or target configuration changed'

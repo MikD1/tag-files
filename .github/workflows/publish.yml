@@ -41,6 +41,9 @@ jobs:
     needs: [validate-release, verify]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    concurrency:
+      group: publish-image-channels
+      queue: max
     permissions:
       contents: write
       packages: write
@@ -83,7 +86,7 @@ jobs:
               ;;
           esac
           printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
-      - name: Push tested config/layers and assemble version/minor/latest manifests
+      - name: Push tested images and promote the Compose update channel
         env:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
           RELEASE_PRERELEASE: ${{ needs.validate-release.outputs.prerelease }}

@@ -282,6 +282,18 @@ def update(args):
 
 
 def _update_locked(args, root):
+    # This updater selects compose.yml explicitly and writes new image IDs to
+    # .env. Both services must actually use those IDs.
+    for name in ("compose.yaml", "compose.override.yml", "compose.override.yaml",
+                 "docker-compose.override.yml", "docker-compose.override.yaml"):
+        if os.path.lexists(root / name):
+            raise ValueError(f"{name} changes the active Compose configuration. Verify the images with docker compose config --images. "
+                             "For stable images run docker compose stop && docker compose pull && docker compose up -d")
+    config = read_regular(root / "compose.yml")
+    image_variables = re.findall(rb"""(?m)^[ \t]*image:[ \t]*['"]?\$\{?(TAG_FILES_(?:APP|STORAGE)_IMAGE)\b""", config)
+    if set(image_variables) != {b"TAG_FILES_APP_IMAGE", b"TAG_FILES_STORAGE_IMAGE"}:
+        raise ValueError("the pinned updater requires compose.yml to use the app and storage image IDs from .env. "
+                         "For stable images run docker compose stop && docker compose pull && docker compose up -d")
     target_version = version(args.version)
     old = json.loads(read_regular(root / "installation.json"))
     if old.get("format") != 1 or old.get("state") not in ("prepared", "running"):

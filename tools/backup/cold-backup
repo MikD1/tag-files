@@ -140,14 +140,72 @@ def regular_tree(root):
                 raise ValueError("deployment contains a symlink or nonregular entry")
 
 
-def copy_deployment(source, target):
+IMAGE_OVERRIDE = "services:\n  app:\n    image: {app}\n  storage:\n    image: {storage}\n"
+
+
+def image_override(images):
+    return IMAGE_OVERRIDE.format(app=images["app"]["Id"], storage=images["storage"]["Id"]).encode()
+
+
+def pinned_override(data, images):
+    text = data.decode("utf-8").replace("\r\n", "\n").removesuffix("\n") + "\n"
+    stable = IMAGE_OVERRIDE.format(app=r"(?P<repo>[a-z0-9._:/-]+)-app:stable", storage=r"(?P=repo)-storage:stable")
+    image_id = r"sha256:[0-9a-f]{64}"
+    if not (re.fullmatch(stable, text) or re.fullmatch(IMAGE_OVERRIDE.format(app=image_id, storage=image_id), text)):
+        raise ValueError("unsupported custom compose.override.yml; cold backup supports the Tag Files image override")
+    # A tag can move while the containers are stopped. Restore the exact
+    # images observed on the two containers that owned the archived data.
+    return image_override(images)
+
+
+def pinned_compose(data, images, env):
+    # Native volume backups made outside Compose can carry an empty service map.
+    if re.fullmatch(rb"(?:\s*\#[^\n]*\n)*\s*services: *\{\}\s*", data):
+        return data
+
+    # Edit the two scalar values in the release layout. Keep the rest of the
+    # file byte-for-byte, including relative mounts and the host's settings.
+    sections = list(re.finditer(rb"(?ms)^services:[ \t]*\r?\n(.*?)(?=^[^\s#]|\Z)", data))
+    if len(sections) != 1:
+        return None
+    section = sections[0].group(1)
+    services = re.findall(rb"(?m)^  ([^ #\r\n][^\r\n]*)", section)
+    fields = list(re.finditer(rb"(?m)^  (app|storage):\r?\n    image: ([^\r\n]+)", section))
+    if sorted(services) != [b"app:", b"storage:"] or len(fields) != 2:
+        return None
+
+    original = {b"app": b"${TAG_FILES_APP_IMAGE:?Set the versioned application image}",
+                b"storage": b"${TAG_FILES_STORAGE_IMAGE:?Set the versioned storage image}"}
+    env_lines = env.splitlines()
+    plain_env = all(re.fullmatch(rb"[A-Z_][A-Z0-9_]*=[A-Za-z0-9_.:/@-]+", line) for line in env_lines)
+    for field in reversed(fields):
+        role, ref = field.groups()
+        image_id = images[role.decode()]["Id"].encode()
+        # A pinned installation's receipt includes the hash of its Compose file.
+        # Retain its variable if the archived .env already selects the stopped image.
+        if ref == original[role]:
+            key = b"TAG_FILES_" + role.upper() + b"_IMAGE="
+            if plain_env and [line for line in env_lines if line.startswith(key)] == [key + image_id]:
+                continue
+        elif not re.fullmatch(rb"[A-Za-z0-9._:/@-]+", ref):
+            return None
+        start, end = field.span(2)
+        section = section[:start] + image_id + section[end:]
+    return data[:sections[0].start(1)] + section + data[sections[0].end(1):]
+
+
+def copy_deployment(source, target, images):
     """Copy only bounded configuration, never enumerate live data or scratch."""
     source = real_directory(source)
+    for name in ("compose.yaml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"):
+        if os.path.lexists(source / name):
+            raise ValueError("unsupported alternate Compose configuration in cold backup: " + name)
     target.mkdir(mode=0o700)
     total, count = 0, 0
+    needs_image_override = False
 
     def copy_file(relative):
-        nonlocal total, count
+        nonlocal total, count, needs_image_override
         path = source / relative
         if not path.exists() and not path.is_symlink():
             return
@@ -166,18 +224,44 @@ def copy_deployment(source, target):
             data = stream.read(info.st_size + 1)
         if len(data) != info.st_size:
             raise ValueError("configuration changed during snapshot")
+        if relative == Path("compose.yml") and not (target / "compose.override.yml").exists():
+            saved_env = target / ".env"
+            pinned = pinned_compose(data, images, saved_env.read_bytes() if saved_env.exists() else b"")
+            if pinned is None:
+                needs_image_override = True
+            else:
+                data = pinned
+        elif relative == Path("compose.override.yml"):
+            data = pinned_override(data, images)
         output = target / relative
         output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         output.write_bytes(data)
         output.chmod(stat.S_IMODE(info.st_mode) & 0o777)
 
-    for name in (".env", "compose.yml", "installation.json"):
+    for name in (".env", "compose.override.yml", "compose.yml", "installation.json"):
         copy_file(Path(name))
     secrets = source / "secrets"
     if secrets.exists() or secrets.is_symlink():
         real_directory(secrets)
         for name in ("s3_access_key", "s3_secret_key"):
             copy_file(Path("secrets") / name)
+    env = target / ".env"
+    override = target / "compose.override.yml"
+    if env.exists() and (needs_image_override or override.exists()):
+        # COMPOSE_FILE disables automatic discovery of the archived pins.
+        assignment = r"(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?COMPOSE_FILE[^\S\r\n]*[=:]"
+        if re.search(assignment, env.read_text(encoding="utf-8-sig", errors="replace")):
+            raise ValueError(".env sets COMPOSE_FILE; the archived image pins require automatic compose.override.yml discovery")
+    if needs_image_override:
+        # Compose resolves service names in custom YAML, including anchors,
+        # comments and inline maps. Keep that file intact in the archive.
+        services = docker("compose", "--project-directory", str(target), "--env-file", str(env) if env.exists() else os.devnull,
+                          "-p", "tag-files-backup", "-f", str(target / "compose.yml"), "--profile", "*", "config", "--services")
+        if not {"app", "storage"}.issubset(services.splitlines()):
+            raise ValueError("archiving a custom compose.yml requires the app and storage services")
+        with override.open("xb") as stream:
+            stream.write(image_override(images))
+        override.chmod(0o600)
     updates = source / "updates"
     if updates.exists() or updates.is_symlink():
         real_directory(updates)
@@ -295,7 +379,7 @@ def execute(args):
         with tempfile.TemporaryDirectory(prefix=".cold-backup-work-", dir=dest) as td:
             base += mount("bind", td, "/work", False) + ["--env", "TMPDIR=/work"]
             deployment = Path(td) / "deployment"
-            copy_deployment(source_deployment, deployment)
+            copy_deployment(source_deployment, deployment, images)
             (deployment / "secrets").mkdir(mode=0o700, exist_ok=True)
             # Capture the effective image filer config, rather than trusting a
             # similarly named host file. Extra overrides were refused above.

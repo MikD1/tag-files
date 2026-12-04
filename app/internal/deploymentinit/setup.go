@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -33,6 +34,7 @@ func Run(args []string) error {
 	storage := flags.String("storage-image", "", "exact storage image ID")
 	project := flags.String("project", "tag-files", "Compose project name")
 	port := flags.Int("port", 8080, "loopback application port")
+	updatesRepository := flags.String("updates-repository", "", "GHCR owner/repository for Compose updates")
 	templatePath := flags.String("compose-file", composeFile, "bundled Compose template")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("invalid setup arguments")
@@ -50,6 +52,21 @@ func Run(args []string) error {
 	template, err := readTemplate(*templatePath)
 	if err != nil {
 		return err
+	}
+	receiptFormat := 1
+	if *updatesRepository != "" {
+		// Pinned updaters only understand format 1 and its image variables.
+		receiptFormat = 2
+		if !regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$`).MatchString(*updatesRepository) {
+			return errors.New("invalid updates repository")
+		}
+		for _, service := range []string{"app", "storage"} {
+			line := regexp.MustCompile(`(?m)^    image: \$\{TAG_FILES_` + strings.ToUpper(service) + `_IMAGE:\?[^}\r\n]+\}$`)
+			if len(line.FindAllIndex(template, 2)) != 1 {
+				return fmt.Errorf("expected one %s image in the Compose template", service)
+			}
+			template = line.ReplaceAllLiteral(template, []byte("    image: ghcr.io/"+*updatesRepository+"-"+service+":stable"))
+		}
 	}
 	path := filepath.Clean(*directory)
 	info, err := os.Lstat(path)
@@ -100,13 +117,13 @@ func Run(args []string) error {
 	if err := write(incomplete, []byte("Setup did not complete. Preserve this directory for inspection; do not reinitialize it.\n"), 0600); err != nil {
 		return fmt.Errorf("cannot claim setup directory; inspect it before retrying: %w", err)
 	}
-	if err := prepare(root, dir, write, uid, gid, *version, *project, *port, *app, *storage, template); err != nil {
+	if err := prepare(root, dir, write, uid, gid, *version, *project, *port, *app, *storage, template, receiptFormat); err != nil {
 		return fmt.Errorf("setup incomplete; preserve the directory for inspection: %w", err)
 	}
 	return nil
 }
 
-func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode) error, uid, gid int, version, project string, port int, app, storage string, template []byte) error {
+func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode) error, uid, gid int, version, project string, port int, app, storage string, template []byte, receiptFormat int) error {
 	// A competing initializer or unexpected writer must never turn a nonempty
 	// directory into an installation. The exclusive marker also fences retries.
 	if _, err := dir.Seek(0, 0); err != nil {
@@ -164,7 +181,7 @@ func prepare(root *os.Root, dir *os.File, write func(string, []byte, os.FileMode
 	for role, id := range map[string]string{"app": app, "storage": storage} {
 		images[role] = map[string]any{"requested": id, "Id": id, "RepoDigests": []string{}, "Architecture": runtime.GOARCH, "Os": "linux"}
 	}
-	receipt := map[string]any{"format": 1, "state": "prepared", "version": version, "project": project, "port": port,
+	receipt := map[string]any{"format": receiptFormat, "state": "prepared", "version": version, "project": project, "port": port,
 		"created": time.Now().UTC().Format(time.RFC3339Nano), "images": images, "files": files}
 	data, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {

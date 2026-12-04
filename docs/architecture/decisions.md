@@ -2,6 +2,21 @@
 
 Newest first. Only decisions that are costly to reverse or would surprise a newcomer. Replaced decisions are marked "Superseded", not deleted.
 
+## 2026-12-04 Compose pulls stable images for routine updates
+
+The release ships one complete `compose.yml` that names the public stable app
+and storage images directly. Replacing the standard installed file once enables
+Docker-only updates even when an older `.env` contains local image IDs. Owners
+with custom mounts copy the two image lines into their own configuration.
+Version-specific installations and migrations can still use the template that
+reads image IDs from `.env`. Cold restore starts the images captured from the
+stopped containers.
+
+Publishing advances the two stable tags after verifying both architectures.
+The registry writes the tags separately, so a pull during publication can span
+releases. When both images report stable versions, the application rejects a
+mismatch before opening SQLite or starting a schema upgrade.
+
 ## 2026-12-04 Storage pairing survives a desktop file-share remount
 
 The volume ID recorded in SQLite also fences S3 requests and identifies a

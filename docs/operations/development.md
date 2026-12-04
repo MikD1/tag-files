@@ -60,14 +60,18 @@ CI also runs the Docker integration suites `TAG_FILES_DEPLOYMENT_INTEGRATION=1`
 for `scripts/test_install_update.py` and `scripts/test_host_data.py`, and
 `TAG_FILES_MIGRATE_INTEGRATION=1 TAG_FILES_MIGRATE_STORAGE_IMAGE=…` for
 `go test` in `tools/migrate`. Integration harnesses create isolated libraries
-and may retain ignored failure reports.
+and may retain ignored failure reports. The host-data test replaces an older
+`compose.yml` with the release asset and compares the effective Compose configuration.
+It pulls two new images from a disposable loopback registry, starts the services
+and verifies the library metadata and original media bytes.
 
 For the Docker Desktop restart regression, run the host-data integration test
 with `TMPDIR` on a writable VirtioFS or Docker Desktop file share. Supply the
 v0.31.0 storage image and the locally built current images. The test changes the
 inode of a stopped disposable library directory at the same path, reproduces
-the old refusal, runs the standard update and reads the photo after two more
-container recreations.
+the old refusal, exercises a pinned update with its cold backup and reads the
+photo after two more container recreations. On the restored format 2 library it
+also checks that a Compose pull upgrades a stale marker and preserves the media.
 
 ```sh
 TMPDIR=/path/on/file-share TAG_FILES_DEPLOYMENT_INTEGRATION=1 \

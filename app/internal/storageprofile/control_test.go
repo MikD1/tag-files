@@ -18,19 +18,31 @@ func TestAuthenticatedBindingControlDoesNotForwardAndRejectsWrongCredentials(t *
 	recordReadyFixture(t, p)
 	epoch := domain.NewUUID()
 	var forwarded atomic.Int64
-	server := httptest.NewServer(pairingGate(p, appCredentials(), epoch, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) })))
+	gate := pairingGate(p, appCredentials(), epoch, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) }))
+	var legacyClient atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if legacyClient.Load() {
+			r.Header.Del("Accept")
+		}
+		gate.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	c, err := storageprotocol.NewClient(server.URL, appCredentials().AccessKeyID, appCredentials().SecretAccessKey, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity, err := c.Identity(context.Background())
-	if err != nil || identity.StorageID != p.State.ID || identity.LibraryID != "" || identity.Epoch != epoch {
+	if err != nil || identity.StorageID != p.State.ID || identity.LibraryID != "" || identity.Epoch != epoch || identity.Release != releaseVersion {
 		t.Fatalf("identity: %+v %v", identity, err)
+	}
+	legacyClient.Store(true)
+	legacy, err := c.Identity(context.Background())
+	if err != nil || legacy.Release != "" || legacy.StorageID != identity.StorageID {
+		t.Fatalf("unexpected legacy identity: %+v %v", legacy, err)
 	}
 	library := domain.NewUUID()
 	identity, err = c.Bind(context.Background(), identity.StorageID, library, identity.VolumeID)
-	if err != nil || identity.LibraryID != library {
+	if err != nil || identity.LibraryID != library || identity.Release != "" {
 		t.Fatalf("control binding: %+v %v", identity, err)
 	}
 	if _, err := c.Bind(context.Background(), identity.StorageID, domain.NewUUID(), identity.VolumeID); !errors.Is(err, storageprotocol.ErrBindingMismatch) {

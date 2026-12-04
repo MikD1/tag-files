@@ -21,11 +21,18 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 | Metadata (`data/metadata/`) | Catalog, organization, uploads, jobs, receipts, idempotency results | SQLite via `mattn/go-sqlite3` |
 | Scratch (`scratch/`) | Disposable media-processing workspace | Host directory |
 | Storage (`app/cmd/storage-run`) | Private S3 gateway in front of SeaweedFS; storage profile, identity and fencing | Go, SeaweedFS 4.53 `weed mini`, LevelDB2 |
-| Installer and scripts (`scripts/`) | Fresh installation, deployment preparation, updates, release assets | POSIX sh, Python, Docker Compose |
+| Deployment tools (`scripts/` and Compose) | Fresh installation, stable-channel updates, optional pinned updates with a cold backup | Docker Compose, POSIX sh, Python for the pinned updater |
 | Cold backup tool (`tools/backup/`) | Backup, verify and restore of the stopped library pair | Go, Python host script |
 | Migration tool (`tools/migrate/`) | One-time offline migration from the legacy C#/Angular installation | Go, POSIX sh |
 
 ## Key concepts
+
+**Compose updates.** The release's standalone `compose.yml` selects the app
+and storage `:stable` images. Owners update with
+`docker compose stop`, `docker compose pull` and `docker compose up -d`.
+The installer records the original image IDs in the receipt and `.env`.
+Cold backup is a separate operation. Before opening SQLite, a stable app queries
+storage over signed control and rejects a different reported stable release.
 
 **Same origin, private storage.** Compose publishes only the application on
 `127.0.0.1`. Storage sits on an internal network; storage credentials stay in the

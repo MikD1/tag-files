@@ -8,7 +8,8 @@ WORKDIR /src
 COPY app/go.mod app/go.sum ./
 RUN go mod download
 COPY app/ ./
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/storage-run ./cmd/storage-run \
+ARG VERSION=development
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -X github.com/mikd1/tag-files/app/internal/storageprofile.releaseVersion=${VERSION}" -o /out/storage-run ./cmd/storage-run \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/storage-check ./cmd/storage-check
 
 FROM alpine:3.24.4@sha256:3f4d6b32e26703c6082839234f43769d5046b3ac7c910033911d1e71d8cd630a AS runtime-files
@@ -25,7 +26,7 @@ FROM scratch
 COPY --from=runtime-files /runtime/ /
 COPY --from=upstream /usr/bin/weed /usr/bin/weed
 COPY deploy/storage/filer.toml /etc/seaweedfs/filer.toml
-COPY compose.yml /usr/share/tag-files/compose.yml
+COPY compose.yml /usr/share/tag-files/
 COPY --from=build /out/storage-run /out/storage-check /usr/local/bin/
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /run/secrets

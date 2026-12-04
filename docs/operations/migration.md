@@ -54,6 +54,10 @@ is removed automatically. To manage the new installation, run
 `docker compose stop` or `docker compose up -d` inside `TARGET_DIR`. Its Compose
 project is `tag-files-<first 12 hex digits of SHA-256 of TARGET_DIR>` unless
 `--project` was given, so container names differ from a fresh installation.
+After the migration finishes, replace the standard `TARGET_DIR/compose.yml`
+once with the release's `compose.yml` to enable ordinary Docker Compose
+updates. Leave the migration configuration in place through verification
+and retries. For customized deployments, see [Updates](README.md#updates).
 
 `sh migrate.sh --help` lists the options: environment file, `--port`,
 `--project`, `--version`, `--skip-pull`, image overrides and `--migration-image`.
@@ -211,8 +215,12 @@ resumes uploading the remaining data.
 - Changed operation settings, recreated source containers or unrelated target
   data refuse.
 
-After a successful run, a rerun shows the verification and startup steps, checks
-the completion receipt, starts the target and prints the saved count report.
+After a successful migration, use `docker compose up -d` in `TARGET_DIR` to
+start the library. Read the saved count report in `TARGET_DIR.migration/report.txt`.
+A rerun for a deployment still pinned to the migration version checks the
+completion receipt and starts its recorded images. Once you enable Compose
+updates, use Compose for every start. Older copies of `migrate.sh` can recreate
+the migration-version containers on an updated library.
 
 A `TARGET_DIR.migration` from an older release, with `rollback/`,
 `source-minio/` or `archive/`, or a `state.json` without the current format

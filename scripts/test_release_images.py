@@ -51,10 +51,10 @@ class ReleaseImagesTest(unittest.TestCase):
                 archive.addfile(info, io.BytesIO(data))
         return hashlib.sha256(config).hexdigest()
 
-    def bundle(self, arch='amd64'):
+    def bundle(self, arch='amd64', version='v1.2.3'):
         for name in release.IMAGES:
-            self.archive(name, arch=arch)
-        bundle = release.prepare_bundle(self.root, 'v1.2.3', arch, 'a' * 40, '42', '1')
+            self.archive(name, arch=arch, version=version)
+        bundle = release.prepare_bundle(self.root, version, arch, 'a' * 40, '42', '1')
         for entry in bundle['images'].values():
             entry['testedImageID'] = 'sha256:' + 'b' * 64
         bundle['sealed'] = True
@@ -94,19 +94,32 @@ class ReleaseImagesTest(unittest.TestCase):
     def test_promote_loads_and_pushes_tested_images_without_build(self):
         self.promote_fixture()
 
+    def test_backport_keeps_newer_compose_update_channel(self):
+        self.promote_fixture(current=[(1, 2, 10), (1, 2, 10)], promote_stable=False)
+
+    def test_backport_cannot_publish_installer_against_incomplete_newer_channel(self):
+        self.promote_fixture(current=[(1, 2, 10), ()], incomplete_newer=True)
+
+    def test_retry_finishes_interrupted_compose_channel_promotion(self):
+        self.promote_fixture(current=[(1, 2, 3), (1, 2, 1)])
+
+    def test_prerelease_preserves_compose_update_channel(self):
+        self.promote_fixture(version='v1.2.3-rc.1', prerelease=True, promote_stable=False)
+
     def test_registry_config_mismatch_retains_evidence_and_never_changes_channels(self):
         self.promote_fixture(corrupt_registry=True)
 
     def test_registry_migration_config_mismatch_prevents_all_channel_changes(self):
         self.promote_fixture(corrupt_registry='migrate')
 
-    def promote_fixture(self, corrupt_registry=False):
+    def promote_fixture(self, corrupt_registry=False, current=((), ()), promote_stable=True,
+                        version='v1.2.3', prerelease=False, incomplete_newer=False):
         publish = self.root / 'publish'
         bundles = {}
         for arch in release.ARCHES:
             self.root = publish / arch
             self.root.mkdir(parents=True)
-            bundles[arch] = self.bundle(arch)
+            bundles[arch] = self.bundle(arch, version=version)
         source_configs = {}
 
         def inspect(ref):
@@ -114,7 +127,7 @@ class ReleaseImagesTest(unittest.TestCase):
             name = next(name for name in release.IMAGES if name in ref)
             return {'Id': 'sha256:' + 'b' * 64, 'Architecture': arch, 'Os': 'linux',
                     'RootFS': {'Layers': bundles[arch]['images'][name]['identity']['diffIDs']},
-                    'Config': {'Labels': {'org.opencontainers.image.version': 'v1.2.3'}}}
+                    'Config': {'Labels': {'org.opencontainers.image.version': version}}}
 
         def capture(command):
             if command[:3] == ['docker', 'image', 'push']:
@@ -128,7 +141,7 @@ class ReleaseImagesTest(unittest.TestCase):
             identity = source_configs[command[-1]]
             return json.dumps({'config': {'digest': 'sha256:' + '0' * 64 if corrupt_registry is True or (corrupt_registry and f'-{corrupt_registry}@' in command[-1]) else identity['configDigest']}, 'layers': identity['diffIDs']})
 
-        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(release, 'execute') as execute, mock.patch.object(release, 'capture', side_effect=capture), mock.patch.object(release, 'inspect_image', side_effect=inspect):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(release, 'execute') as execute, mock.patch.object(release, 'capture', side_effect=capture), mock.patch.object(release, 'inspect_image', side_effect=inspect), mock.patch.object(release, 'registry_stable_version', side_effect=current) as stable:
             if corrupt_registry:
                 with self.assertRaisesRegex(ValueError, 'registry config'):
                     release.promote(publish, 'v1.2.3', False, 'Owner/Repo', 'a' * 40, '42', '1')
@@ -137,20 +150,54 @@ class ReleaseImagesTest(unittest.TestCase):
                 self.assertEqual(receipt['state'], 'failed')
                 self.assertIn('@sha256:', receipt['images']['app']['architectures']['amd64']['source'])
                 return
-            release.promote(publish, 'v1.2.3', False, 'Owner/Repo', 'a' * 40, '42', '1')
+            if incomplete_newer:
+                with self.assertRaisesRegex(ValueError, 'incomplete newer Compose update channel'):
+                    release.promote(publish, version, prerelease, 'Owner/Repo', 'a' * 40, '42', '1')
+                self.assertFalse(any('ghcr.io/owner/repo-app:stable' in c.args[0] for c in execute.call_args_list))
+                self.assertEqual(json.loads((publish / 'publication.json').read_text())['state'], 'failed')
+                return
+            release.promote(publish, version, prerelease, 'Owner/Repo', 'a' * 40, '42', '1')
             commands = [call.args[0] for call in execute.call_args_list]
+        self.assertEqual(stable.call_count, 0 if prerelease else 2)
         self.assertEqual(sum(c[:3] == ['docker', 'image', 'load'] for c in commands), len(release.IMAGES) * len(release.ARCHES))
         self.assertFalse(any(c[:2] == ['docker', 'build'] or c[:3] == ['docker', 'buildx', 'build'] for c in commands))
         manifests = [c for c in commands if c[:4] == ['docker', 'buildx', 'imagetools', 'create']]
-        self.assertEqual(len(manifests), len(release.IMAGES))
-        self.assertTrue(all(sum(x == '--tag' for x in c) == 3 for c in manifests))
+        versioned = manifests[:len(release.IMAGES)]
+        tags = release.release_tags(version, prerelease)
+        self.assertEqual([cmd.count('--tag') for cmd in versioned], [len(tags)] * len(release.IMAGES))
+        stable_refs = ['ghcr.io/owner/repo-app:stable', 'ghcr.io/owner/repo-storage:stable'] if promote_stable else []
+        self.assertEqual([cmd[5] for cmd in manifests[len(release.IMAGES):]], stable_refs)
         self.assertTrue(all(len([x for x in c if '@sha256:' in x]) == len(release.ARCHES) for c in manifests))
         receipt = json.loads((publish / 'publication.json').read_text())
-        self.assertEqual(receipt['version'], 'v1.2.3')
+        self.assertEqual(receipt['version'], version)
         self.assertEqual(set(receipt['images']), {'app', 'storage', 'migrate'})
-        self.assertEqual(receipt['images']['migrate']['publishedTags'], [
-            'ghcr.io/owner/repo-migrate:1.2.3', 'ghcr.io/owner/repo-migrate:1.2',
-            'ghcr.io/owner/repo-migrate:latest'])
+        for name in release.IMAGES:
+            repo = f'ghcr.io/owner/repo-{name}'
+            expected = [repo + ':' + tag for tag in tags]
+            if repo + ':stable' in stable_refs:
+                expected.append(repo + ':stable')
+            self.assertEqual(receipt['images'][name]['publishedTags'], expected)
+
+    def test_registry_stable_version_checks_all_published_platforms(self):
+        ref = 'ghcr.io/owner/repo-app:stable'
+        config = lambda version: {'config': {'Labels': {'org.opencontainers.image.version': version}}}
+        configs = {'linux/amd64': config('v1.12.3'), 'linux/arm64': config('v1.12.3')}
+        with mock.patch.object(subprocess, 'run') as inspect:
+            inspect.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(configs))
+            self.assertEqual(release.registry_stable_version(ref), (1, 12, 3))
+            configs['linux/arm64'] = config('v1.2.3')
+            inspect.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(configs))
+            with self.assertRaisesRegex(ValueError, 'inconsistent platform'):
+                release.registry_stable_version(ref)
+            del configs['linux/arm64']
+            inspect.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(configs))
+            with self.assertRaisesRegex(ValueError, 'incomplete platform'):
+                release.registry_stable_version(ref)
+            inspect.return_value = subprocess.CompletedProcess([], 1, stderr=f'ERROR: {ref}: not found\n')
+            self.assertEqual(release.registry_stable_version(ref), ())
+            inspect.return_value = subprocess.CompletedProcess([], 1, stderr='ERROR: denied')
+            with self.assertRaisesRegex(ValueError, 'denied'):
+                release.registry_stable_version(ref)
 
     def test_layer_mutation_is_rejected_even_with_repacked_archive(self):
         self.archive(corrupt=True)
@@ -442,7 +489,7 @@ class ReleaseImagesTest(unittest.TestCase):
                 release.find_publish_run('Owner/Repo', commit)
             self.assertEqual(api.call_count, 4)
 
-    def test_installer_assets_pin_release_and_preserve_compose_template(self):
+    def test_installer_assets_preserve_compose_settings_and_set_both_stable_images(self):
         assets = self.root / 'assets'
         release.installer_assets(assets, 'v1.2.3', 'Owner/Repo')
         installer = assets / 'setup.sh'
@@ -451,7 +498,14 @@ class ReleaseImagesTest(unittest.TestCase):
         self.assertIn("SETUP_REPOSITORY='owner/repo'", text)
         self.assertNotIn('@TAG_FILES_', text)
         subprocess.run(['sh', '-n', str(installer)], check=True)
-        self.assertEqual((assets / 'compose.yml').read_bytes(), (release.ROOT / 'compose.yml').read_bytes())
+        original = (release.ROOT / 'compose.yml').read_bytes().splitlines(keepends=True)
+        published = (assets / 'compose.yml').read_bytes().splitlines(keepends=True)
+        self.assertEqual(len(original), len(published))
+        changes = [(old, new) for old, new in zip(original, published) if old != new]
+        self.assertEqual(changes, [
+            (b'    image: ${TAG_FILES_APP_IMAGE:?Set the versioned application image}\n', b'    image: ghcr.io/owner/repo-app:stable\n'),
+            (b'    image: ${TAG_FILES_STORAGE_IMAGE:?Set the versioned storage image}\n', b'    image: ghcr.io/owner/repo-storage:stable\n')])
+        self.assertEqual(list(assets.glob('*.yml')), [assets / 'compose.yml'])
         migration = assets / 'migrate.sh'
         self.assertIn("MIGRATE_VERSION='v1.2.3'", migration.read_text())
         self.assertIn("MIGRATE_REPOSITORY='owner/repo'", migration.read_text())

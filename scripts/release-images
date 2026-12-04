@@ -43,6 +43,28 @@ def release_tags(version, prerelease):
     return [canonical] if prerelease else [canonical, f'{match[1]}.{match[2]}', 'latest']
 
 
+def stable_version_number(version):
+    match = validate_version(version)
+    require(match[4] is None, 'expected a stable version on the Compose update channel')
+    return tuple(int(part) for part in match.groups()[:3])
+
+
+def registry_stable_version(ref):
+    # Read the version from the configs already published for both platforms.
+    # A previous release can have stopped between the two registry tag writes.
+    result = subprocess.run(['docker', 'buildx', 'imagetools', 'inspect', '--format', '{{json .Image}}', ref],
+                            cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        if result.stderr.strip().endswith(f'{ref}: not found'):
+            return ()
+        raise ValueError(f'cannot inspect {ref}: {result.stderr.strip()}')
+    configs = json.loads(result.stdout)
+    require(set(configs) == {f'linux/{arch}' for arch in ARCHES}, f'incomplete platform set on {ref}')
+    versions = {config['config']['Labels']['org.opencontainers.image.version'] for config in configs.values()}
+    require(len(versions) == 1, f'inconsistent platform versions on {ref}')
+    return stable_version_number(versions.pop())
+
+
 def release_tags_at_commit(commit):
     command = ['git', 'tag', '--points-at', commit, '--list', 'v*']
     tags = subprocess.check_output(command, cwd=ROOT, encoding='ascii', errors='replace')
@@ -79,7 +101,7 @@ def find_publish_run(repository, commit):
 
 
 def installer_assets(directory, version, repository):
-    """Package version-pinned Docker-only setup and migration downloads."""
+    """Package the stable Compose file and Docker-only release downloads."""
     match = validate_version(version)
     require(match[4] is None, 'installer assets require a stable release')
     repository = repository.lower()
@@ -93,7 +115,13 @@ def installer_assets(directory, version, repository):
             script = script.replace(placeholder, value)
         require('@TAG_FILES_' not in script, f'unstamped {name} placeholder')
         files[name] = script.encode()
-    files['compose.yml'] = (ROOT / 'compose.yml').read_bytes()
+    compose = (ROOT / 'compose.yml').read_bytes()
+    for service in ('app', 'storage'):
+        field = rb'(?m)^    image: \$\{TAG_FILES_' + service.upper().encode() + rb'_IMAGE:\?[^}\r\n]+\}$'
+        image = f'    image: ghcr.io/{repository}-{service}:stable'.encode()
+        compose, count = re.subn(field, image, compose)
+        require(count == 1, f'expected one {service} image in the Compose template')
+    files['compose.yml'] = compose
     files['migration.env'] = (ROOT / 'scripts/migration.env').read_bytes()
     directory.mkdir(parents=True, exist_ok=False)
     for name, data in files.items():
@@ -389,6 +417,23 @@ def promote(directory, version, prerelease, repository, commit, run_id, attempt)
             execute(command + [details['architectures'][arch]['source'] for arch in ARCHES])
             details['publishedTags'] = details.pop('publishingTags')
             retain()
+        if not prerelease:
+            # Canonical indexes for the complete release now exist. A serialized
+            # publish job compares both runtime tags so a backport or a retry
+            # cannot move an already promoted installation to an older version.
+            refs = {name: f'ghcr.io/{repository}-{name}:stable' for name in ('app', 'storage')}
+            current = {registry_stable_version(ref) for ref in refs.values()}
+            if stable_version_number(version) >= max(current):
+                for name, ref in refs.items():
+                    details = promoted['images'][name]
+                    details['publishingTags'] = [ref]
+                    retain()
+                    execute(['docker', 'buildx', 'imagetools', 'create', '--tag', ref] +
+                            [details['architectures'][arch]['source'] for arch in ARCHES])
+                    details['publishedTags'].extend(details.pop('publishingTags'))
+                    retain()
+            else:
+                require(len(current) == 1, 'incomplete newer Compose update channel; rerun that release first')
         promoted['state'] = 'complete'
         retain()
     except BaseException as error:

@@ -8,7 +8,7 @@ fail() { printf 'Tag Files setup: %s\n' "$*" >&2; exit 1; }
 usage() {
     printf '%s\n' 'Usage: sh setup.sh [options]' \
         '  --directory PATH     New deployment directory (default: $HOME/tag-files)' \
-        '  --version VERSION    Stable release version (embedded in release downloads)' \
+        '  --version VERSION    Install and pin this release (default: stable channel)' \
         '  --app-image IMAGE    Application image override' \
         '  --storage-image IMAGE  Storage image override' \
         '  --skip-pull          Use images already loaded in Docker' \
@@ -16,45 +16,51 @@ usage() {
         '  --port PORT          Loopback HTTP port (default: 8080)' '  --help'
 }
 version=$SETUP_VERSION directory=${HOME:?HOME must be set}/tag-files
-app_image= storage_image= project=tag-files port=8080 pull=yes
+app_image= storage_image= project=tag-files port=8080 pull=yes rolling=yes
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0 ;;
-        --skip-pull) pull=no; shift; continue ;;
+        --skip-pull) pull=no; rolling=no; shift; continue ;;
         --directory|--version|--app-image|--storage-image|--project|--port)
             [ "$#" -ge 2 ] && [ -n "$2" ] || fail "$1 requires a value" ;;
         *) fail "unknown option: $1 (see --help)" ;;
     esac
     case "$1" in
-        --directory) directory=$2 ;; --version) version=$2 ;;
-        --app-image) app_image=$2 ;; --storage-image) storage_image=$2 ;;
+        --directory) directory=$2 ;; --version) version=$2; rolling=no ;;
+        --app-image) app_image=$2; rolling=no ;; --storage-image) storage_image=$2; rolling=no ;;
         --project) project=$2 ;; --port) port=$2 ;;
     esac
     shift 2
 done
 case "$version" in @*) fail 'download setup.sh from a release, or supply --version and both image overrides for development' ;; esac
+stable_version() {
+    release=${1#v}
+    case "$release" in ''|*[!0-9.]*|.*|*.|*..*) fail 'version must be stable major.minor.patch' ;; esac
+    remaining=$release
+    for position in 1 2 3; do
+        part=${remaining%%.*}
+        case "$part" in ''|0[0-9]*) fail 'version must be stable major.minor.patch' ;; esac
+        if [ "$position" -lt 3 ]; then
+            [ "$remaining" != "$part" ] || fail 'version must be stable major.minor.patch'
+            remaining=${remaining#*.}
+        else
+            [ "$remaining" = "$part" ] || fail 'version must be stable major.minor.patch'
+        fi
+    done
+    printf 'v%s\n' "$release"
+}
+version=$(stable_version "$version") || exit 1
 release=${version#v}
-case "$release" in ''|*[!0-9.]*|.*|*.|*..*) fail 'version must be stable major.minor.patch' ;; esac
-remaining=$release
-for position in 1 2 3; do
-    part=${remaining%%.*}
-    case "$part" in ''|0[0-9]*) fail 'version must be stable major.minor.patch' ;; esac
-    if [ "$position" -lt 3 ]; then
-        [ "$remaining" != "$part" ] || fail 'version must be stable major.minor.patch'
-        remaining=${remaining#*.}
-    else
-        [ "$remaining" = "$part" ] || fail 'version must be stable major.minor.patch'
-    fi
-done
-version=v$release
 case "$project" in ''|[!a-z0-9]*|*[!a-z0-9_-]*) fail 'project must use lowercase letters, digits, underscores or hyphens' ;; esac
 case "$port" in ''|*[!0-9]*) fail 'port must be an integer from 1 to 65535' ;; esac
 [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail 'port must be from 1 to 65535'
 if [ -z "$app_image" ] || [ -z "$storage_image" ]; then
     case "$SETUP_REPOSITORY" in @*) fail 'use a release download, or supply both --app-image and --storage-image' ;; esac
     repository=$(printf '%s' "$SETUP_REPOSITORY" | tr '[:upper:]' '[:lower:]')
-    app_image=${app_image:-ghcr.io/$repository-app:$release}
-    storage_image=${storage_image:-ghcr.io/$repository-storage:$release}
+    tag=$release
+    if [ "$rolling" = yes ]; then tag=stable; fi
+    app_image=${app_image:-ghcr.io/$repository-app:$tag}
+    storage_image=${storage_image:-ghcr.io/$repository-storage:$tag}
 fi
 case "$directory" in /*) ;; *) directory=$(pwd -P)/$directory ;; esac
 case "$directory" in *','*|*'
@@ -112,6 +118,15 @@ image() {
 }
 app_id=$(image "$app_image") || exit 1
 storage_id=$(image "$storage_image") || exit 1
+set --
+if [ "$rolling" = yes ]; then
+    label='{{index .Config.Labels "org.opencontainers.image.version"}}'
+    app_version=$(docker image inspect --format "$label" "$app_id") || fail 'cannot inspect app release version'
+    storage_version=$(docker image inspect --format "$label" "$storage_id") || fail 'cannot inspect storage release version'
+    [ "$app_version" = "$storage_version" ] || fail 'stable images have different release versions; rerun setup when publication finishes'
+    version=$(stable_version "$app_version") || exit 1
+    set -- --updates-repository "$repository"
+fi
 unused_project
 umask 077
 mkdir -p "$directory" || fail 'cannot create deployment directory'
@@ -119,10 +134,21 @@ directory=$(CDPATH= cd -P "$directory" && pwd -P) || fail 'cannot resolve deploy
 docker run --rm --network none --user 0:0 --entrypoint storage-run \
     --mount "type=bind,src=$directory,dst=/install" "$storage_id" setup \
     --directory /install --version "$version" --app-image "$app_id" \
-    --storage-image "$storage_id" --project "$project" --port "$port" || fail 'configuration setup failed; inspect the deployment directory before retrying'
+    --storage-image "$storage_id" --project "$project" --port "$port" "$@" || fail 'configuration setup failed; inspect the deployment directory before retrying'
 unused_project
-docker compose --project-directory "$directory" --env-file "$directory/.env" \
-    -f "$directory/compose.yml" up -d --wait --wait-timeout 180 || fail 'startup failed; configuration is retained for inspection and restart'
+# Start the exact pair inspected above even if another pull moves a local tag.
+set -- docker compose --project-directory "$directory" --env-file "$directory/.env" -f "$directory/compose.yml"
+if [ "$rolling" = yes ]; then set -- "$@" -f -; fi
+"$@" up -d --wait --wait-timeout 180 <<EOF || fail 'startup failed; configuration is retained for inspection and restart'
+services:
+  app:
+    image: $app_id
+  storage:
+    image: $storage_id
+EOF
 printf '\nTag Files is ready at http://localhost:%s\n' "$port"
 printf 'Deployment directory: %s\nLibrary data: %s/data\nTemporary workspace: %s/scratch\n' "$directory" "$directory" "$directory"
 printf 'To start again, open the deployment directory and run: docker compose up -d\n'
+if [ "$rolling" = yes ]; then
+    printf 'To update from that directory, run: docker compose stop && docker compose pull && docker compose up -d\n'
+fi

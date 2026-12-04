@@ -2,7 +2,7 @@
 model {
   owner = person 'Library owner' 'Uploads, tags and browses photos and videos in a browser on the same machine; installs, updates and backs up the library'
 
-  github = external 'GitHub' 'Releases with installer assets; GHCR with the app, storage and migrate images'
+  github = external 'GitHub' 'Release downloads and GHCR images, including the stable app and storage update channel'
   legacy = external 'Legacy installation' 'Previous C#/Angular Tag Files with SQLite and MinIO; source for the one-time migration'
 
   tagFiles = system 'Tag Files' 'Local photo and video library with tag search, collections, categories and favorites' {
@@ -14,7 +14,7 @@ model {
     app = container 'Application' 'One process: serves the SPA, JSON API, uploads and media; runs the durable job worker and FFmpeg' {
       technology 'Go, net/http'
 
-      lifecycle = component 'Lifecycle' 'Startup gates, request admission, worker and HTTP lifecycle, hourly pruning, joined shutdown' {
+      lifecycle = component 'Lifecycle' 'Checks reported stable release versions before opening SQLite, then handles startup, request admission, workers, pruning and shutdown' {
         technology 'application'
       }
       httpApi = component 'HTTP API' 'Generated OpenAPI handlers, idempotent commands, raw part uploads, SPA assets and health routes' {
@@ -75,7 +75,7 @@ model {
       technology 'Host directory data/media/'
     }
 
-    installer = container 'Installer and maintenance scripts' 'setup.sh installs a fresh library; install and update prepare and upgrade deployments with a verified cold backup' {
+    installer = container 'Deployment tools' 'The installer sets up Compose updates from the stable channel. The optional pinned updater takes a verified cold backup.' {
       technology 'POSIX sh, Python, Docker Compose'
     }
 
@@ -93,12 +93,12 @@ model {
   owner -> tagFiles.installer 'installs and updates'
   owner -> tagFiles.backupTool 'backs up and restores'
   owner -> tagFiles.migrateTool 'migrates a legacy library'
-  owner -> github 'downloads setup.sh and migrate.sh'
+  owner -> github 'downloads the installer, Compose file or migration script'
 
-  tagFiles.installer -> github 'pulls images' {
-    technology 'docker pull'
+  tagFiles.installer -> github 'pulls app and storage images' {
+    technology 'Docker Compose, GHCR'
   }
-  tagFiles.installer -> tagFiles.backupTool 'runs before an update'
+  tagFiles.installer -> tagFiles.backupTool 'runs before a pinned update'
   tagFiles.backupTool -> tagFiles.db 'archives and restores' {
     technology 'files, SQLite snapshot'
   }
@@ -126,7 +126,7 @@ model {
   // Inside the application
   tagFiles.app.lifecycle -> tagFiles.app.httpApi 'serves'
   tagFiles.app.lifecycle -> tagFiles.app.worker 'runs'
-  tagFiles.app.lifecycle -> tagFiles.app.objects 'verifies storage pairing at startup'
+  tagFiles.app.lifecycle -> tagFiles.app.objects 'checks the storage release and library pairing'
   tagFiles.app.httpApi -> tagFiles.app.library 'runs queries and commands'
   tagFiles.app.httpApi -> tagFiles.app.ingestion 'creates sessions and stores parts'
   tagFiles.app.httpApi -> tagFiles.app.derived 'deletes items'
