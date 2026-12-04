@@ -30,9 +30,9 @@ already has containers or volumes, and the named volumes `<project>_app_data`,
 directory; inspect it or choose a new directory before running again. If only the
 Compose start failed, the configuration is kept and `docker compose up -d` retries.
 
-The base `compose.yml` and the image-only `compose.override.yml` are bundled in
-the storage image and attached to stable releases. The app image contains the
-web assets and FFmpeg/FFprobe.
+The default installer writes the same `compose.yml` offered by the stable
+release. It names both public images directly. The app image contains the web
+assets and FFmpeg/FFprobe.
 
 ### Layout
 
@@ -43,7 +43,7 @@ Configuration and all library data live in `$HOME/tag-files` by default
 - `data/media/`: complete SeaweedFS native state and media.
 - `scratch/`: disposable processing workspace.
 - `secrets/`: storage credentials.
-- `compose.yml`, `compose.override.yml` (when enabled), `.env`, `installation.json` and optional `updates/`: configuration and receipts.
+- `compose.yml`, `.env`, `installation.json` and optional `updates/`: configuration and receipts.
 
 The installer creates `data`, `data/metadata`, `data/media`, `scratch` and
 `secrets` with mode 0700, owned by the directory's owner, and records that owner
@@ -66,7 +66,7 @@ docker compose logs --tail 100 app storage
 ```
 
 For everyday start and stop, run `docker compose stop` or `docker compose up -d`
-there. Compose discovers the override by filename, starts storage first and
+there. Compose starts storage first and
 waits for its health check. Using `stop` keeps the containers available for backup.
 
 On Docker Desktop, keep the deployment at its original path on the same file
@@ -77,12 +77,19 @@ restart. For a move to a new directory or disk, use the cold restore procedure.
 
 Run this in the deployment directory. This procedure applies to libraries with
 the `app` and `storage` services. For a legacy installation using MinIO, follow
-the [migration guide](migration.md). For an existing two-service installation
-or a completed migration, first save [compose.override.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.override.yml)
-beside the installed `compose.yml`. Do this once. The default installer already
-writes this file. If you have a custom override, merge the two image settings
-into it. Run `docker compose config --images` to check that both GHCR names
-end in `:stable`.
+the [migration guide](migration.md). The default installer already configures
+updates. To enable them on a standard older installation or completed migration:
+
+1. In the directory containing `.env`, replace just `compose.yml` with
+   [compose.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.yml).
+   This file uses the host directories `./data/metadata`, `./data/media` and
+   `./scratch`. If your installation uses named volumes, different paths or
+   custom settings, keep its Compose configuration and copy only the two
+   service `image:` lines from the release. Preserve `.env`, secrets and data.
+2. Run `docker compose config --images`. Both GHCR names should end in
+   `:stable`. This check can run while the old containers are still serving.
+
+For each update:
 
 ```sh
 docker compose stop && docker compose pull && docker compose up -d
@@ -104,7 +111,7 @@ database or storage format requires its matching pre-update backup.
 
 `scripts/update` needs a source checkout, Python 3, the target app and storage
 images, and a backup tool that supports the installed SQLite schema and storage
-format. It operates on deployments with only the base Compose file. Build the
+format. It operates on deployments whose Compose file selects the exact image IDs from `.env`. Build the
 backup tool before starting this update and set `deployment` to the installed directory.
 
 **If Docker Desktop already refuses the old storage marker**, check that the
@@ -185,8 +192,8 @@ Publication of this pair is serialized across releases. Native checks include a
 migration rehearsal on disposable SQLite/MinIO libraries, which checks that the
 old installation stays unchanged as the rollback point, before the image
 identities are sealed. After publication the workflow creates the release and
-attaches `setup.sh`, `compose.yml`, `compose.override.yml`, `migrate.sh`,
-`migration.env` and `SHA256SUMS`. The override contains the repository's
+attaches `setup.sh`, `compose.yml`, `migrate.sh`, `migration.env` and
+`SHA256SUMS`. The release's `compose.yml` contains the repository's
 public app and storage image names.
 
 Publishing a release on GitHub's Releases page also runs the workflow.
@@ -207,7 +214,7 @@ scripts/release-images installer-assets --version v0.21.0 \
 
 The installer writes `.env` with `COMPOSE_PROJECT_NAME`, the exact
 `TAG_FILES_APP_IMAGE` and `TAG_FILES_STORAGE_IMAGE` IDs, `TAG_FILES_PORT`,
-`TAG_FILES_MIN_FREE_BYTES` and `TAG_FILES_UID`/`TAG_FILES_GID`. The override
+`TAG_FILES_MIN_FREE_BYTES` and `TAG_FILES_UID`/`TAG_FILES_GID`. The release's `compose.yml`
 selects the stable images. After a Compose update, the IDs in `.env` and the
 installation receipt still describe the original installation. Compose publishes
 the app only on `127.0.0.1:${TAG_FILES_PORT}`; storage is reachable only on the
@@ -256,12 +263,16 @@ format. To identify the running app release, run this in the deployment director
 docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -aq app)"
 ```
 
-Use the checkout of that version for the commands below. Set `deployment` to
-the installed directory. Keep both service containers present. For a migrated
-installation substitute its project's container names for `tag-files-*-1`.
+Run the backup, verify and restore commands from the source checkout that
+supplied the release `compose.yml`, or a later compatible checkout. Its host
+script pins the stopped containers in the archive. An older host script such
+as v0.31.0 would copy `:stable` unchanged. Set `installed_source` to the
+checkout for the app version shown above to build its matching backup image.
+Set `deployment` to the installed directory. Keep both service containers present.
+For a migrated installation substitute its project's container names for `tag-files-*-1`.
 
 ```sh
-docker build -f tools/backup/Dockerfile -t tag-files-cold-backup:local .
+docker build -f "$installed_source/tools/backup/Dockerfile" -t tag-files-cold-backup:local "$installed_source"
 (cd "$deployment" && docker compose stop)
 tools/backup/cold-backup backup --image tag-files-cold-backup:local \
   --app-container tag-files-app-1 --storage-container tag-files-storage-1 \
@@ -279,9 +290,11 @@ A complete generation contains native metadata and storage archives, deployment
 configuration and secrets, a checked SQLite snapshot, per-file hashes and a
 `complete` marker; `backup` verifies it before publishing. A `.part` directory is
 incomplete. The generation is private. Keep the exact recorded app, storage and
-tool images with it. For installations using the standard image override, the
-host script writes the stopped containers' exact image IDs into the archived
-override, keeping the live override untouched. Custom overrides require review.
+tool images with it. For installations using the release's `compose.yml`, the
+host script records the stopped containers' exact image IDs in the archived
+`compose.yml`. The installed file continues to select the stable images. For
+a supported custom configuration, the archive can carry its image pins in
+`compose.override.yml` alongside the original Compose file.
 
 Restore into fresh host directories with both services stopped. The output
 directory may contain only the empty data directories created below:
@@ -317,9 +330,11 @@ check it:
 Then validate object hashes, metadata and unfinished parts. Exercise application
 recovery and browser workflows on a second restored copy before using the
 verified pair. `tools/backup/check-drill` runs the isolated backup/restore
-integration suite. The restored override pins the archived image pair for
-ordinary Compose startup. To resume stable updates after validating the
-restore, replace this pinned override with the release file from [Updates](#updates).
+integration suite. The restored Compose configuration starts the archived
+image pair. To resume stable updates after validating the restore, use the
+one-time procedure in [Updates](#updates). If the archive provided an
+image-only `compose.override.yml` with two `sha256:` pins, remove that generated
+file when returning the restored deployment to the stable channel.
 
 ## Monitoring and logs
 

@@ -46,8 +46,14 @@ class HostDataIntegration(unittest.TestCase):
         assets = work / 'channel-release'
         run([ROOT / 'scripts/release-images', 'installer-assets', '--version', 'v0.1.3',
              '--repository', 'fixture/tag-files', '--directory', assets])
-        overlay = (assets / 'compose.override.yml').read_text().replace('ghcr.io/fixture/tag-files', prefix)
-        (deployment / 'compose.override.yml').write_text(overlay)
+        expected = json.loads(run(['docker', 'compose', 'config', '--format', 'json'], deployment))
+        # Substitute the test registry for GHCR in the downloaded release asset.
+        release_compose = (assets / 'compose.yml').read_text().replace('ghcr.io/fixture/tag-files', prefix)
+        (deployment / 'compose.yml').write_text(release_compose)
+        self.assertFalse((deployment / 'compose.override.yml').exists())
+        for role, ref in images.items():
+            expected['services'][role]['image'] = ref
+        self.assertEqual(json.loads(run(['docker', 'compose', 'config', '--format', 'json'], deployment)), expected)
         settings = {path: hashlib.sha256((deployment / path).read_bytes()).digest()
                     for path in ('.env', 'secrets/s3_access_key', 'secrets/s3_secret_key')}
         self.assertEqual(set(run(['docker', 'compose', 'config', '--images'], deployment).splitlines()), set(images.values()))
@@ -247,13 +253,18 @@ class HostDataIntegration(unittest.TestCase):
                      '--app-container', project + '-app-1', '--storage-container', project + '-storage-1',
                      '--metadata-directory', restored / 'data/metadata', '--storage-directory', restored / 'data/media',
                      '--deployment', restored, '--destination', work / 'backups', '--generation', 'after-update'])
+                archived_compose = work / 'archived-compose.yml'
                 with tarfile.open(work / 'backups/after-update/deployment.tar') as config_archive:
-                    pinned = config_archive.extractfile('compose.override.yml').read().decode()
+                    self.assertNotIn('compose.override.yml', config_archive.getnames())
+                    archived_compose.write_bytes(config_archive.extractfile('compose.yml').read())
+                pinned = json.loads(run(['docker', 'compose', '--project-directory', restored,
+                                         '--env-file', restored / '.env', '-f', archived_compose,
+                                         'config', '--format', 'json']))
                 for role in ('app', 'storage'):
                     image = run(['docker', 'inspect', '-f', '{{.Image}}', project + '-' + role + '-1']).strip()
                     exact_id = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', image]).strip()
-                    self.assertIn(f'  {role}:\n    image: {exact_id}\n', pinned)
-                self.assertIn(':stable', (restored / 'compose.override.yml').read_text())
+                    self.assertEqual(pinned['services'][role]['image'], exact_id)
+                self.assertIn(':stable', (restored / 'compose.yml').read_text())
                 print('Host data: installer, container recreation, full media bytes, update/cold backup, nested restore and registry-backed Compose update passed')
             finally:
                 if (current / 'compose.yml').is_file():

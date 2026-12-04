@@ -38,13 +38,13 @@ to the installer. Run the installer only for a fresh library.
 ## Update
 
 Open the directory containing your installed `compose.yml`. The default
-installer already configures updates. If an older installation with the
-`app` and `storage` services has no `compose.override.yml`, download
-[compose.override.yml](https://github.com/MikD1/tag-files/releases/latest/download/compose.override.yml)
-into that directory once. The same step enables updates after a completed
-migration. If you have your own override, copy the two `image:` settings into it.
-If `docker compose config --services` lists MinIO, follow the
-[legacy migration guide](docs/operations/migration.md).
+installer already configures updates. **For a standard older installation** with
+`app` and `storage` using `./data/metadata` and `./data/media`, replace just
+`compose.yml` once with [compose.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.yml).
+Keep `.env`, `secrets/` and `data/` in place. The same step works after a
+completed migration with this layout. If you customized Compose or use Docker
+named volumes, keep your file and copy only the two `image:` lines from the
+release. Legacy MinIO installations use the [migration guide](docs/operations/migration.md).
 
 ```sh
 docker compose stop && docker compose pull && docker compose up -d
@@ -66,7 +66,7 @@ when using Docker Desktop:
 | `$HOME/tag-files/data/media/` | Media originals, processed media, previews, and SeaweedFS storage metadata; this directory holds most of the library's bytes |
 | `$HOME/tag-files/scratch/` | Disposable media-processing workspace |
 | `$HOME/tag-files/secrets/` | Private storage credentials |
-| `$HOME/tag-files/` | `compose.yml`, `compose.override.yml` when enabled, `.env`, and installation receipts |
+| `$HOME/tag-files/` | `compose.yml`, `.env`, and installation receipts |
 
 The installer creates these private directories and configures both services to
 write as their owner. Compose mounts them directly into the containers. The
@@ -85,8 +85,8 @@ Media uses SeaweedFS's native storage format inside `data/media/`.
 
 Back up **`data/`, `secrets/`, the Compose files, `.env`, and receipts together**, using the documented
 [cold backup and restore procedure](docs/operations/README.md#backups-and-restore).
-It needs a source checkout of the installed version. Both services must be
-stopped for a consistent backup. `scratch/` can be excluded. Stopping or removing
+The backup guide lists which host script and backup image to use. Both services
+must be stopped for a consistent backup. `scratch/` can be excluded. Stopping or removing
 containers preserves these host directories. Use `docker compose stop` to
 keep the containers available for the backup tool.
 

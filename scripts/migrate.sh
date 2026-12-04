@@ -84,18 +84,30 @@ target_parent=$(CDPATH= cd -P "$target_parent" && pwd -P) || fail 'cannot resolv
 case "$target_parent" in /) target=/$target_leaf ;; *) target=$target_parent/$target_leaf ;; esac
 work=$target.migration
 [ ! -L "$work" ] || fail 'migration state must not be a symlink'
-# After channel enrollment the current release may have upgraded this library.
-# The migration's original image IDs are only valid for its own pinned startup.
+# The migration starts its target with the original release throughout a retry.
+# The standalone release file can instead resolve a newer pair from the registry.
+active_config=
+if [ -f "$work/state.json" ] && [ -f "$target/compose.yml" ]; then
+    [ ! -L "$target/compose.yml" ] || fail 'target compose.yml must be a regular file'
+    if grep -Eq "^[[:blank:]]*image:[[:blank:]]*['\"]?[[:alnum:]._:/-]+-(app|storage):stable['\"]?[[:space:]]*(#.*)?$" "$target/compose.yml"; then
+        active_config=compose.yml
+        [ -f "$work/verified.json" ] || fail 'migration is incomplete. Restore its original pinned compose.yml before resuming the migration'
+    fi
+fi
 if [ -f "$work/verified.json" ]; then
     for override in compose.yaml compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
         if [ -e "$target/$override" ] || [ -L "$target/$override" ]; then
-            [ ! -L "$work/verified.json" ] && [ -f "$work/state.json" ] && [ ! -L "$work/state.json" ] || fail 'invalid migration completion state'
-            printf 'A migration completion receipt is present. The deployment in %s now uses %s.\n' "$target" "$override"
-            printf 'To start the service, open that directory and run: docker compose up -d\n'
-            printf 'Migration report: %s/report.txt\n' "$work"
-            exit 0
+            active_config=$override
+            break
         fi
     done
+    if [ -n "$active_config" ]; then
+        [ ! -L "$work/verified.json" ] && [ -f "$work/state.json" ] && [ ! -L "$work/state.json" ] || fail 'invalid migration completion state'
+        printf 'A migration completion receipt is present. The deployment in %s now uses %s.\n' "$target" "$active_config"
+        printf 'To start the service, open that directory and run: docker compose up -d\n'
+        printf 'Migration report: %s/report.txt\n' "$work"
+        exit 0
+    fi
 fi
 [ -d "$SOURCE_DIR" ] && [ ! -L "$SOURCE_DIR" ] || fail 'SOURCE_DIR must be an existing real deployment directory'
 source=$(CDPATH= cd -P "$SOURCE_DIR" && pwd -P) || fail 'cannot resolve SOURCE_DIR'
@@ -435,7 +447,8 @@ ready_message() {
     printf 'To start again, open the deployment directory and run: docker compose up -d\n'
     case "$MIGRATE_REPOSITORY" in
         @*) ;;
-        *) printf 'For Compose updates, download https://github.com/%s/releases/latest/download/compose.override.yml into the deployment directory once.\n' "$MIGRATE_REPOSITORY" ;;
+        *) printf 'For a standard installation using data/metadata, data/media and scratch, replace compose.yml once with https://github.com/%s/releases/latest/download/compose.yml\n' "$MIGRATE_REPOSITORY"
+           printf 'If you customized Compose or use named volumes, keep your file and copy the two service image values from the release file.\n' ;;
     esac
 }
 if [ -f "$work/verified.json" ]; then

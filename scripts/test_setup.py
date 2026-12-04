@@ -57,6 +57,8 @@ elif args[0] == "run":
     (root / ".env").write_text("COMPOSE_PROJECT_NAME=" + values["--project"] + "\nTAG_FILES_APP_IMAGE=" + values["--app-image"] + "\nTAG_FILES_STORAGE_IMAGE=" + values["--storage-image"] + "\n")
     (root / "compose.yml").write_text("services: {}\n")
 elif args[0] == "compose" and "up" in args:
+    if "-" in args:
+        pathlib.Path(os.environ["STUB_LOG"] + ".stdin").write_text(sys.stdin.read())
     if conflict:
         pathlib.Path(config["race_sentinel"]).write_text("existing project was changed")
     if any(name in os.environ for name in config.get("forbid_env", [])):
@@ -111,7 +113,9 @@ class SetupTests(unittest.TestCase):
         root = self.home / "tag-files"
         bootstrap = next(row for row in calls if row[0] == "run")
         self.assertEqual(bootstrap, ["run", "--rm", "--network", "none", "--user", "0:0", "--entrypoint", "storage-run", "--mount", "type=bind,src=" + str(root) + ",dst=/install", STORAGE, "setup", "--directory", "/install", "--version", "v1.3.0", "--app-image", APP, "--storage-image", STORAGE, "--project", "tag-files", "--port", "8080", "--updates-repository", "example/tag-files"])
-        self.assertEqual(calls[-1], ["compose", "--project-directory", str(root), "--env-file", str(root / ".env"), "-f", str(root / "compose.yml"), "up", "-d", "--wait", "--wait-timeout", "180"])
+        self.assertEqual(calls[-1], ["compose", "--project-directory", str(root), "--env-file", str(root / ".env"), "-f", str(root / "compose.yml"), "-f", "-", "up", "-d", "--wait", "--wait-timeout", "180"])
+        self.assertEqual(Path(str(self.log) + ".stdin").read_text(),
+                         f"services:\n  app:\n    image: {APP}\n  storage:\n    image: {STORAGE}\n")
         self.assertIn(["image", "inspect", "--format", "{{.Os}} {{.Architecture}}", APP], calls)
         self.assertIn(["image", "inspect", "--format", "{{.Os}} {{.Architecture}}", STORAGE], calls)
         self.assertLess(max(i for i, row in enumerate(calls) if row[:2] == ["image", "inspect"]), calls.index(bootstrap))
@@ -142,6 +146,7 @@ class SetupTests(unittest.TestCase):
                 self.assertEqual([row[-1] for row in self.calls() if row[0] == "pull"], refs)
                 self.assertNotIn("--updates-repository", next(row for row in self.calls() if row[0] == "run"))
                 self.assertNotIn(":stable", str(self.calls()))
+                self.assertNotIn("-", self.calls()[-1])
 
     def test_relative_directory_starting_with_hyphen_is_treated_as_a_path(self):
         result = self.run_setup("--directory", "-library")

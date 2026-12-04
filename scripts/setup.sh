@@ -136,8 +136,16 @@ docker run --rm --network none --user 0:0 --entrypoint storage-run \
     --directory /install --version "$version" --app-image "$app_id" \
     --storage-image "$storage_id" --project "$project" --port "$port" "$@" || fail 'configuration setup failed; inspect the deployment directory before retrying'
 unused_project
-docker compose --project-directory "$directory" --env-file "$directory/.env" \
-    -f "$directory/compose.yml" up -d --wait --wait-timeout 180 || fail 'startup failed; configuration is retained for inspection and restart'
+# Start the exact pair inspected above even if another pull moves a local tag.
+set -- docker compose --project-directory "$directory" --env-file "$directory/.env" -f "$directory/compose.yml"
+if [ "$rolling" = yes ]; then set -- "$@" -f -; fi
+"$@" up -d --wait --wait-timeout 180 <<EOF || fail 'startup failed; configuration is retained for inspection and restart'
+services:
+  app:
+    image: $app_id
+  storage:
+    image: $storage_id
+EOF
 printf '\nTag Files is ready at http://localhost:%s\n' "$port"
 printf 'Deployment directory: %s\nLibrary data: %s/data\nTemporary workspace: %s/scratch\n' "$directory" "$directory" "$directory"
 printf 'To start again, open the deployment directory and run: docker compose up -d\n'

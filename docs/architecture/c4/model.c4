@@ -93,7 +93,7 @@ model {
   owner -> tagFiles.installer 'installs and updates'
   owner -> tagFiles.backupTool 'backs up and restores'
   owner -> tagFiles.migrateTool 'migrates a legacy library'
-  owner -> github 'downloads the installer, update override or migration script'
+  owner -> github 'downloads the installer, Compose file or migration script'
 
   tagFiles.installer -> github 'pulls app and storage images' {
     technology 'Docker Compose, GHCR'

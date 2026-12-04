@@ -27,10 +27,10 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 
 ## Key concepts
 
-**Compose updates.** The default release installer adds a `compose.override.yml`
-that selects the app and storage `:stable` images. Owners update with
+**Compose updates.** The release's standalone `compose.yml` selects the app
+and storage `:stable` images. Owners update with
 `docker compose stop`, `docker compose pull` and `docker compose up -d`.
-The base Compose file and `.env` retain the pinned installation references.
+The installer records the original image IDs in the receipt and `.env`.
 Cold backup is a separate operation. Before opening SQLite, a stable app queries
 storage over signed control and rejects a different reported stable release.
 

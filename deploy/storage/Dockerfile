@@ -26,7 +26,7 @@ FROM scratch
 COPY --from=runtime-files /runtime/ /
 COPY --from=upstream /usr/bin/weed /usr/bin/weed
 COPY deploy/storage/filer.toml /etc/seaweedfs/filer.toml
-COPY compose.yml deploy/compose.override.yml /usr/share/tag-files/
+COPY compose.yml /usr/share/tag-files/
 COPY --from=build /out/storage-run /out/storage-check /usr/local/bin/
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /run/secrets

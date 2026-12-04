@@ -131,6 +131,26 @@ class InstallUpdateTests(unittest.TestCase):
                 self.assertEqual((root / ".env").read_bytes(), original)
                 (root / name).unlink()
 
+    def test_pinned_updater_requires_both_image_settings_to_use_env_even_when_receipt_matches(self):
+        root = self.prepare()
+        original_compose = (root / 'compose.yml').read_text()
+        original_env = (root / '.env').read_bytes()
+        for roles in (('storage',), ('app', 'storage')):
+            with self.subTest(roles=roles):
+                config = original_compose
+                for role in roles:
+                    old_line = next(line for line in config.splitlines() if 'image: ' in line and f'TAG_FILES_{role.upper()}_IMAGE' in line)
+                    config = config.replace(old_line, f'    image: ghcr.io/example/library-{role}:stable')
+                (root / 'compose.yml').write_text(config)
+                receipt = json.loads((root / 'installation.json').read_text())
+                receipt['files'] = deployment.hashes(root)
+                deployment.save_json(root / 'installation.json', receipt)
+                with self.assertRaisesRegex(ValueError, 'docker compose pull'):
+                    deployment.update(self.args(version='v1.1.0'))
+                self.assertEqual(self.docker.stopped, [])
+                self.assertFalse((root / 'updates').exists())
+                self.assertEqual((root / '.env').read_bytes(), original_env)
+
     def test_unavailable_update_image_never_stops_current_services(self):
         root=self.prepare();original=(root/".env").read_bytes();self.docker.running=True;self.docker.fail_pull=True
         with self.assertRaises(ValueError):deployment.update(self.args(version="v1.1.0",app_image="app:v1.1.0",storage_image="storage:v1.1.0",no_pull=False))

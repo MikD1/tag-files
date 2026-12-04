@@ -101,7 +101,7 @@ def find_publish_run(repository, commit):
 
 
 def installer_assets(directory, version, repository):
-    """Package the stable Compose override and Docker-only release downloads."""
+    """Package the stable Compose file and Docker-only release downloads."""
     match = validate_version(version)
     require(match[4] is None, 'installer assets require a stable release')
     repository = repository.lower()
@@ -115,10 +115,13 @@ def installer_assets(directory, version, repository):
             script = script.replace(placeholder, value)
         require('@TAG_FILES_' not in script, f'unstamped {name} placeholder')
         files[name] = script.encode()
-    files['compose.yml'] = (ROOT / 'compose.yml').read_bytes()
-    overlay = (ROOT / 'deploy/compose.override.yml').read_text()
-    require(overlay.count('@TAG_FILES_REPOSITORY@') == 2, 'Compose override repository placeholder mismatch')
-    files['compose.override.yml'] = overlay.replace('@TAG_FILES_REPOSITORY@', repository).encode()
+    compose = (ROOT / 'compose.yml').read_bytes()
+    for service in ('app', 'storage'):
+        field = rb'(?m)^    image: \$\{TAG_FILES_' + service.upper().encode() + rb'_IMAGE:\?[^}\r\n]+\}$'
+        image = f'    image: ghcr.io/{repository}-{service}:stable'.encode()
+        compose, count = re.subn(field, image, compose)
+        require(count == 1, f'expected one {service} image in the Compose template')
+    files['compose.yml'] = compose
     files['migration.env'] = (ROOT / 'scripts/migration.env').read_bytes()
     directory.mkdir(parents=True, exist_ok=False)
     for name, data in files.items():
@@ -127,7 +130,7 @@ def installer_assets(directory, version, repository):
             (directory / name).chmod(0o755)
     (directory / 'SHA256SUMS').write_text(''.join(
         f'{file_sha(directory / name)}  {name}\n'
-        for name in ('setup.sh', 'compose.yml', 'compose.override.yml', 'migrate.sh', 'migration.env')))
+        for name in ('setup.sh', 'compose.yml', 'migrate.sh', 'migration.env')))
 
 
 def local_ref(name, arch):

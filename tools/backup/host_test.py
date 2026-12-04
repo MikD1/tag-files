@@ -150,6 +150,86 @@ class SafetyTests(unittest.TestCase):
             module.copy_deployment(first, second, images)
             self.assertEqual((second / "compose.override.yml").read_text(), expected)
 
+    def test_backup_pins_only_the_images_in_the_standalone_compose_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            source = root / "deployment"
+            source.mkdir()
+            images = {role: {"Id": "sha256:" + digit * 64} for role, digit in (("app", "2"), ("storage", "3"))}
+            env = b"TAG_FILES_APP_IMAGE=original-app\nTAG_FILES_STORAGE_IMAGE=original-storage\nTAG_FILES_PORT=4242\n"
+            (source / ".env").write_bytes(env)
+            template = pathlib.Path(__file__).resolve().parents[2].joinpath("compose.yml").read_bytes()
+            rolling = pinned = template.replace(b"1073741824", b"4294967296").replace(b"\n", b"\r\n")
+            for role, description in (("app", "application"), ("storage", "storage")):
+                marker = f"${{TAG_FILES_{role.upper()}_IMAGE:?Set the versioned {description} image}}".encode()
+                rolling = rolling.replace(marker, f"localhost:5000/org/library-{role}:stable".encode())
+                pinned = pinned.replace(marker, images[role]["Id"].encode())
+            (source / "compose.yml").write_bytes(rolling)
+            for index in range(2):
+                archived = root / f"snapshot-{index}"
+                module.copy_deployment(source, archived, images)
+                self.assertEqual((archived / "compose.yml").read_bytes(), pinned)
+                self.assertEqual((archived / ".env").read_bytes(), env)
+                self.assertFalse((archived / "compose.override.yml").exists())
+                self.assertEqual((root / "deployment/compose.yml").read_bytes(), rolling)
+                source = archived
+
+    def test_archive_preserves_an_installers_pins_and_repairs_stale_pins(self):
+        base = pathlib.Path(__file__).resolve().parents[2].joinpath("compose.yml").read_bytes()
+        images = {role: {"Id": "sha256:" + digit * 64} for role, digit in (("app", "2"), ("storage", "3"))}
+        env = b"".join(f"TAG_FILES_{role.upper()}_IMAGE={image['Id']}\n".encode() for role, image in images.items())
+        self.assertEqual(module.pinned_compose(base, images, env), base)
+        archived = module.pinned_compose(base, images, env.replace(images["app"]["Id"].encode(), b"old-app:stable"))
+        self.assertIn(b"image: " + images["app"]["Id"].encode(), archived)
+        self.assertIn(b"image: ${TAG_FILES_STORAGE_IMAGE", archived)
+
+    def test_custom_compose_preserves_its_content_and_receives_an_archive_only_image_override(self):
+        data = (b'services:\n  app:\n    restart: always\n    image: "example/app:stable"  # user image\n'
+                b'  storage: {image: example/storage:stable}\n  helper: {image: example/helper:1.0}\n')
+        images = {role: {"Id": "sha256:" + digit * 64} for role, digit in (("app", "2"), ("storage", "3"))}
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            source = root / "source"
+            source.mkdir()
+            (source / "compose.yml").write_bytes(data)
+            with patch.object(module, "docker", return_value="storage\napp\nhelper") as docker:
+                module.copy_deployment(source, root / "first", images)
+            self.assertEqual(docker.call_args.args[-2:], ("config", "--services"))
+            self.assertEqual((root / "first/compose.yml").read_bytes(), data)
+            self.assertFalse((source / "compose.override.yml").exists())
+            expected = module.image_override(images)
+            self.assertEqual((root / "first/compose.override.yml").read_bytes(), expected)
+            module.copy_deployment(root / "first", root / "second", images)
+            self.assertEqual((root / "second/compose.yml").read_bytes(), data)
+            self.assertEqual((root / "second/compose.override.yml").read_bytes(), expected)
+            for services in ("media\nstore", "app\nanother", "storage"):
+                with self.subTest(services=services), patch.object(module, "docker", return_value=services):
+                    target = root / services.splitlines()[-1]
+                    with self.assertRaisesRegex(ValueError, "requires the app and storage"):
+                        module.copy_deployment(source, target, images)
+                    self.assertFalse((target / "compose.override.yml").exists())
+
+    def test_backup_rejects_compose_file_selection_that_can_hide_archive_pins(self):
+        images = {role: {"Id": "sha256:" + digit * 64} for role, digit in (("app", "2"), ("storage", "3"))}
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            source = root / "source"
+            source.mkdir()
+            (source / "compose.yml").write_text("services:\n  app: {image: app:stable}\n  storage: {image: storage:stable}\n")
+            for existing in (False, True):
+                if existing:
+                    (source / "compose.override.yml").write_bytes(module.image_override(images))
+                for index, key in enumerate(("COMPOSE_FILE=compose.yml", "  export\tCOMPOSE_FILE = compose.yml",
+                                             "\ufeffCOMPOSE_FILE: compose.yml")):
+                    with self.subTest(existing=existing, key=key), patch.object(module, "docker") as docker:
+                        (source / ".env").write_text(key + "\n")
+                        with self.assertRaisesRegex(ValueError, "COMPOSE_FILE"):
+                            module.copy_deployment(source, root / f"snapshot-{existing}-{index}", images)
+                        docker.assert_not_called()
+            (source / ".env").write_text("# COMPOSE_FILE=compose.yml\n")
+            module.copy_deployment(source, root / "comment", images)
+            self.assertEqual((root / "comment/compose.override.yml").read_bytes(), module.image_override(images))
+
     def test_backup_refuses_unsupported_compose_overrides(self):
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)

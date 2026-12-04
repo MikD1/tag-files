@@ -118,7 +118,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           scripts/release-images installer-assets --version "$RELEASE_VERSION" --directory "$RUNNER_TEMP/installer-assets"
-          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP/installer-assets/setup.sh" "$RUNNER_TEMP/installer-assets/compose.yml" "$RUNNER_TEMP/installer-assets/compose.override.yml" "$RUNNER_TEMP/installer-assets/migrate.sh" "$RUNNER_TEMP/installer-assets/migration.env" "$RUNNER_TEMP/installer-assets/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP/installer-assets/setup.sh" "$RUNNER_TEMP/installer-assets/compose.yml" "$RUNNER_TEMP/installer-assets/migrate.sh" "$RUNNER_TEMP/installer-assets/migration.env" "$RUNNER_TEMP/installer-assets/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
       - name: Retain publication digest receipts
         if: always()
         uses: actions/upload-artifact@v4

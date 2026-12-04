@@ -4,11 +4,13 @@ Newest first. Only decisions that are costly to reverse or would surprise a newc
 
 ## 2026-12-04 Compose pulls stable images for routine updates
 
-Local installations need to update on hosts that have only Docker. A Compose
-override selects the stable app and storage images. Older installations can
-enable it by adding one file. This keeps the base configuration available for
-pinned workflows. Owners choose when to take a cold backup, and restore uses
-the image IDs captured from the stopped containers.
+The release ships one complete `compose.yml` that names the public stable app
+and storage images directly. Replacing the standard installed file once enables
+Docker-only updates even when an older `.env` contains local image IDs. Owners
+with custom mounts copy the two image lines into their own configuration.
+Version-specific installations and migrations can still use the template that
+reads image IDs from `.env`. Cold restore starts the images captured from the
+stopped containers.
 
 Publishing advances the two stable tags after verifying both architectures.
 The registry writes the tags separately, so a pull during publication can span

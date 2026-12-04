@@ -149,23 +149,32 @@ func TestSetupPreparesPrivatePinnedDeployment(t *testing.T) {
 	}
 }
 
-func TestSetupWritesReleaseOverrideWithPinnedBase(t *testing.T) {
+func TestSetupWritesSingleReleaseComposeFile(t *testing.T) {
 	directory := t.TempDir()
 	args := setupArgs(t, directory)
-	override, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "compose.override.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(args[len(args)-1]), "compose.override.yml"), override, 0600); err != nil {
-		t.Fatal(err)
-	}
+	args[len(args)-1] = filepath.Join("..", "..", "..", "compose.yml")
 	if err := Run(append(args, "--updates-repository", "example/library")); err != nil {
 		t.Fatal(err)
 	}
 	files := snapshot(t, directory)
-	want := "services:\n  app:\n    image: ghcr.io/example/library-app:stable\n  storage:\n    image: ghcr.io/example/library-storage:stable\n"
-	if files["compose.override.yml"] != want || !strings.Contains(files[".env"], appID) || !strings.Contains(files[".env"], storageID) {
-		t.Fatal("rolling deployment does not preserve the original pair and both stable image references")
+	compose := files["compose.yml"]
+	if len(files) != 5 || strings.Contains(compose, "_IMAGE:") ||
+		!strings.Contains(compose, "image: ghcr.io/example/library-app:stable\n") ||
+		!strings.Contains(compose, "image: ghcr.io/example/library-storage:stable\n") {
+		t.Fatal("expected a single Compose file with both stable image references")
+	}
+	var receipt struct {
+		Format int
+		Files  map[string]string
+	}
+	if err := json.Unmarshal([]byte(files["installation.json"]), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Format != 2 || receipt.Files["compose.yml"] != fmt.Sprintf("%x", sha256.Sum256([]byte(compose))) {
+		t.Fatal("expected a stable-channel receipt for the installed Compose file")
+	}
+	if !strings.Contains(files[".env"], appID) || !strings.Contains(files[".env"], storageID) {
+		t.Fatal("expected the original image IDs in the installation environment")
 	}
 }
 
@@ -286,7 +295,7 @@ func TestPartialSetupRetainsEvidenceAndCannotBeRetried(t *testing.T) {
 	defer dir.Close()
 	injected := errors.New("injected filesystem write failure")
 	write := func(string, []byte, os.FileMode) error { return injected }
-	err = prepare(root, dir, write, os.Getuid(), os.Getgid(), "v0.1.3", "tag-files", 8080, appID, storageID, []byte("services: {}\n"), nil)
+	err = prepare(root, dir, write, os.Getuid(), os.Getgid(), "v0.1.3", "tag-files", 8080, appID, storageID, []byte("services: {}\n"), 1)
 	if !errors.Is(err, injected) {
 		t.Fatalf("partial setup error = %v, want injected failure", err)
 	}

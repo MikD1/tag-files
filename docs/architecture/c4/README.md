@@ -15,8 +15,8 @@ graph TB
   TagFiles@{ shape: rectangle, label: "Tag Files" }
   Github@{ shape: rectangle, label: "GitHub" }
   Legacy@{ shape: rectangle, label: "Legacy installation" }
-  Owner -. "`downloads the installer, update
-override or migration script`" .-> Github
+  Owner -. "`downloads the installer,
+Compose file or migration script`" .-> Github
   Owner -. "`[...]`" .-> TagFiles
   TagFiles -. "`pulls app and storage images`" .-> Github
   TagFiles -. "`starts the legacy MinIO on

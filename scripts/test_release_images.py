@@ -489,7 +489,7 @@ class ReleaseImagesTest(unittest.TestCase):
                 release.find_publish_run('Owner/Repo', commit)
             self.assertEqual(api.call_count, 4)
 
-    def test_installer_assets_pin_release_and_preserve_compose_template(self):
+    def test_installer_assets_preserve_compose_settings_and_set_both_stable_images(self):
         assets = self.root / 'assets'
         release.installer_assets(assets, 'v1.2.3', 'Owner/Repo')
         installer = assets / 'setup.sh'
@@ -498,11 +498,14 @@ class ReleaseImagesTest(unittest.TestCase):
         self.assertIn("SETUP_REPOSITORY='owner/repo'", text)
         self.assertNotIn('@TAG_FILES_', text)
         subprocess.run(['sh', '-n', str(installer)], check=True)
-        self.assertEqual((assets / 'compose.yml').read_bytes(), (release.ROOT / 'compose.yml').read_bytes())
-        overlay = (assets / 'compose.override.yml').read_text()
-        self.assertIn('ghcr.io/owner/repo-app:stable', overlay)
-        self.assertIn('ghcr.io/owner/repo-storage:stable', overlay)
-        self.assertNotIn('@TAG_FILES_', overlay)
+        original = (release.ROOT / 'compose.yml').read_bytes().splitlines(keepends=True)
+        published = (assets / 'compose.yml').read_bytes().splitlines(keepends=True)
+        self.assertEqual(len(original), len(published))
+        changes = [(old, new) for old, new in zip(original, published) if old != new]
+        self.assertEqual(changes, [
+            (b'    image: ${TAG_FILES_APP_IMAGE:?Set the versioned application image}\n', b'    image: ghcr.io/owner/repo-app:stable\n'),
+            (b'    image: ${TAG_FILES_STORAGE_IMAGE:?Set the versioned storage image}\n', b'    image: ghcr.io/owner/repo-storage:stable\n')])
+        self.assertEqual(list(assets.glob('*.yml')), [assets / 'compose.yml'])
         migration = assets / 'migrate.sh'
         self.assertIn("MIGRATE_VERSION='v1.2.3'", migration.read_text())
         self.assertIn("MIGRATE_REPOSITORY='owner/repo'", migration.read_text())
@@ -510,7 +513,7 @@ class ReleaseImagesTest(unittest.TestCase):
         subprocess.run(['sh', '-n', str(migration)], check=True)
         self.assertEqual((assets / 'migration.env').read_bytes(), (release.ROOT / 'scripts/migration.env').read_bytes())
         checksums = dict(line.split('  ', 1)[::-1] for line in (assets / 'SHA256SUMS').read_text().splitlines())
-        self.assertEqual(set(checksums), {'setup.sh', 'compose.yml', 'compose.override.yml', 'migrate.sh', 'migration.env'})
+        self.assertEqual(set(checksums), {'setup.sh', 'compose.yml', 'migrate.sh', 'migration.env'})
         for filename, expected in checksums.items():
             self.assertEqual(hashlib.sha256((assets / filename).read_bytes()).hexdigest(), expected)
 

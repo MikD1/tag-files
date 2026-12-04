@@ -54,9 +54,10 @@ is removed automatically. To manage the new installation, run
 `docker compose stop` or `docker compose up -d` inside `TARGET_DIR`. Its Compose
 project is `tag-files-<first 12 hex digits of SHA-256 of TARGET_DIR>` unless
 `--project` was given, so container names differ from a fresh installation.
-After the migration finishes, enable ordinary Docker Compose updates by saving
-the release's `compose.override.yml` in `TARGET_DIR`. The migration itself
-uses the recorded images through verification and retries. See [Updates](README.md#updates).
+After the migration finishes, replace the standard `TARGET_DIR/compose.yml`
+once with the release's `compose.yml` to enable ordinary Docker Compose
+updates. Leave the migration configuration in place through verification
+and retries. For customized deployments, see [Updates](README.md#updates).
 
 `sh migrate.sh --help` lists the options: environment file, `--port`,
 `--project`, `--version`, `--skip-pull`, image overrides and `--migration-image`.

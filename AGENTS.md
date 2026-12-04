@@ -16,6 +16,7 @@ and [development](docs/operations/development.md) the build and check commands.
 - `tools/migrate/`, `tools/backup/`: separate offline data tools.
 - `tools/codegen/`: pinned Go/TypeScript generators.
 - `compose.yml`: deployment template used by installation and runtime checks.
+  The default installer and release asset render its two image lines with public stable tags.
   Runtime data is bind-mounted from deployment `data/metadata`, `data/media`,
   and `scratch`; both services use the recorded host owner's UID/GID.
 - `scripts/setup.sh`: Docker-only installer template, stamped for stable release
