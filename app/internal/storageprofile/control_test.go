@@ -15,9 +15,7 @@ import (
 
 func TestAuthenticatedBindingControlDoesNotForwardAndRejectsWrongCredentials(t *testing.T) {
 	p := prepare(t, t.TempDir())
-	if err := p.RecordReady(); err != nil {
-		t.Fatal(err)
-	}
+	recordReadyFixture(t, p)
 	epoch := domain.NewUUID()
 	var forwarded atomic.Int64
 	server := httptest.NewServer(pairingGate(p, appCredentials(), epoch, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) })))

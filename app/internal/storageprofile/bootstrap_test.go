@@ -24,6 +24,23 @@ func prepare(t *testing.T, dir string) *Installation {
 	return p
 }
 
+// These files stand in for the backend and gateway when a unit test reopens
+// or inspects a paired volume through the cold-start checks.
+func recordReadyFixture(t *testing.T, p *Installation) {
+	t.Helper()
+	for _, name := range []string{"master/raft.dat", "filerldb2/CURRENT", "1.dat", "1.idx"} {
+		if err := os.WriteFile(filepath.Join(p.root, name), []byte("native fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := openProofStore(p.root, p.State.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RecordReady(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOwnedStorageInitializationResumesAndKeepsCredentialsAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
 	// The official base image may contribute empty directories to a new volume.

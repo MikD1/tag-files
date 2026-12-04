@@ -692,19 +692,18 @@ func sqliteSnapshot(root, dest string) (Report, error) {
 	}
 	return r, nil
 }
-func stateFrom(root string, checkRoot bool) (storageprofile.StorageState, error) {
-	if checkRoot {
-		return storageprofile.LoadState(root)
-	}
+
+// An archived marker still describes its source. Verify its fields and pair
+// without comparing its physical binding to a temporary or restored directory.
+func archivedState(b []byte) (storageprofile.StorageState, error) {
 	var s storageprofile.StorageState
-	b, e := privateRead(filepath.Join(root, storageprofile.StateFilename), 1<<20)
-	if e != nil {
+	if e := strictJSON(b, &s); e != nil {
 		return s, e
 	}
-	if e = strictJSON(b, &s); e != nil {
+	if e := storageprofile.ValidateState(s); e != nil {
 		return s, e
 	}
-	if s.FormatVersion != storageprofile.StorageFormatVersion || s.Engine != storageprofile.StorageEngine || s.Phase != "ready" || domain.ValidateUUID(s.ID) != nil || domain.ValidateUUID(s.LibraryID) != nil || !validHash(s.VolumeID) || !validHash(s.ConfigSHA256) || !validHash(s.AppCredentialSHA256) {
+	if s.Phase != "ready" || s.LibraryID == "" {
 		return s, fmt.Errorf("unsupported or unpaired storage")
 	}
 	return s, nil
@@ -919,9 +918,12 @@ func Backup(o Options) (Report, error) {
 	if e = verifyDeployment(o.Deployment); e != nil {
 		return Report{}, e
 	}
-	s, e := stateFrom(o.Storage, true)
+	s, e := storageprofile.LoadState(o.Storage)
 	if e != nil {
 		return Report{}, e
+	}
+	if s.Phase != "ready" || s.LibraryID == "" {
+		return Report{}, fmt.Errorf("unsupported or unpaired storage")
 	}
 	if e = deploymentPair(o.Deployment, s); e != nil {
 		return Report{}, e
@@ -1000,7 +1002,7 @@ func Backup(o Options) (Report, error) {
 	if e = checkpoint(part, "verifying"); e != nil {
 		return r, e
 	}
-	m := Metadata{Format: formatVersion, Tool: "tag-files-cold-backup/v1", Created: started, Schema: store.SchemaVersion, LibraryFormat: store.FormatVersion, StorageFormat: storageprofile.StorageFormatVersion, Engine: storageprofile.StorageEngine, Report: r, Images: o.Images}
+	m := Metadata{Format: formatVersion, Tool: "tag-files-cold-backup/v1", Created: started, Schema: store.SchemaVersion, LibraryFormat: store.FormatVersion, StorageFormat: s.FormatVersion, Engine: s.Engine, Report: r, Images: o.Images}
 	for _, name := range []string{"metadata-volume.tar", "storage-volume.tar", "deployment.tar", "sqlite-snapshot.sqlite", "manifest.jsonl", "checkpoint.json"} {
 		a, e := fileArtifact(filepath.Join(part, name))
 		if e != nil {
@@ -1134,7 +1136,7 @@ func verifyGeneration(root string, complete bool) (Report, error) {
 		return Report{}, e
 	}
 	r := m.Report
-	if m.Format != formatVersion || m.Schema != store.SchemaVersion || m.LibraryFormat != store.FormatVersion || m.StorageFormat != storageprofile.StorageFormatVersion || m.Engine != storageprofile.StorageEngine || m.Tool != "tag-files-cold-backup/v1" || r.Generation == "" || r.RestoredVolumeID != "" {
+	if m.Format != formatVersion || m.Schema != store.SchemaVersion || m.LibraryFormat != store.FormatVersion || (m.StorageFormat != 2 && m.StorageFormat != storageprofile.StorageFormatVersion) || m.Engine != storageprofile.StorageEngine || m.Tool != "tag-files-cold-backup/v1" || r.Generation == "" || r.RestoredVolumeID != "" {
 		return r, fmt.Errorf("unsupported backup format")
 	}
 	if len(m.Images) != 3 {
@@ -1269,7 +1271,6 @@ func verifyGeneration(root string, complete bool) (Report, error) {
 	defer f.Close()
 	tr := tar.NewReader(f)
 	var s storageprofile.StorageState
-	found := false
 	for {
 		h, e := tr.Next()
 		if e == io.EOF {
@@ -1279,19 +1280,21 @@ func verifyGeneration(root string, complete bool) (Report, error) {
 			return r, e
 		}
 		if h.Name == storageprofile.StateFilename {
+			if h.Typeflag != tar.TypeReg || h.Size > 1<<20 {
+				return r, fmt.Errorf("unsafe or oversized archived storage marker")
+			}
 			b, e := io.ReadAll(io.LimitReader(tr, 1<<20))
 			if e != nil {
 				return r, e
 			}
-			if e = strictJSON(b, &s); e != nil {
+			if s, e = archivedState(b); e != nil {
 				return r, e
 			}
-			found = true
 			break
 		}
 	}
-	if !found || s.FormatVersion != storageprofile.StorageFormatVersion || s.Engine != storageprofile.StorageEngine || s.Phase != "ready" {
-		return r, fmt.Errorf("storage marker missing/unsupported")
+	if s.FormatVersion != m.StorageFormat {
+		return r, fmt.Errorf("storage marker missing or differs from archived storage format")
 	}
 	if e = validateNative(entries, s, r); e != nil {
 		return r, e
@@ -1308,19 +1311,30 @@ func Verify(root string) (Report, error) { return verifyGeneration(root, true) }
 // afterwards. Both roots retain an incomplete marker until the complete pair is
 // revalidated. No runtime process may be started before host success.
 func rebase(p Paths, r Report) (Report, error) {
-	s, e := stateFrom(p.Storage, false)
+	b, e := privateRead(filepath.Join(p.Storage, storageprofile.StateFilename), 1<<20)
+	if e != nil {
+		return r, e
+	}
+	s, e := archivedState(b)
 	if e != nil {
 		return r, e
 	}
 	if s.ID != r.StorageID || s.LibraryID != r.LibraryID || s.VolumeID != r.OriginalVolumeID {
 		return r, fmt.Errorf("restore pairing changed")
 	}
-	newID, e := storageprofile.VolumeIdentity(p.Storage)
+	// The captured deployment starts its recorded storage image. Keep the
+	// archived format so that a v2 image can read its restored marker.
+	var newID string
+	if s.FormatVersion == 2 {
+		newID, e = storageprofile.VolumeIdentity(p.Storage)
+	} else {
+		newID, s.RootBinding, e = storageprofile.NewVolumeBinding(p.Storage)
+	}
 	if e != nil {
 		return r, e
 	}
 	if newID == r.OriginalVolumeID {
-		return r, fmt.Errorf("restore must use a new physical root")
+		return r, fmt.Errorf("restore must assign a new volume identity")
 	}
 	db, e := sqliteOpen(filepath.Join(p.Metadata, "library.sqlite"), false)
 	if e != nil {

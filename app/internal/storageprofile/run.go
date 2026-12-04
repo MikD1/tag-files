@@ -25,7 +25,13 @@ const backendS3Endpoint = "http://127.0.0.1:8334"
 // Ready includes the durable installation marker; Check alone is also useful
 // for diagnosing a storage profile before it has been published as ready.
 func Ready(ctx context.Context, options Options) error {
-	state, err := LoadState(options.DataDir)
+	// SeaweedFS can rotate native index files while serving. Its startup has
+	// already checked them under the exclusive lock.
+	location, err := observeVolume(options.DataDir)
+	if err != nil {
+		return err
+	}
+	state, err := loadStateAt(options.DataDir, location)
 	if err != nil {
 		return err
 	}

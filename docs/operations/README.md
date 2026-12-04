@@ -74,24 +74,50 @@ For everyday start and stop, `cd "$deployment"` and run `docker compose stop` or
 check. Use `stop`, not `down`: backups and updates need the stopped containers.
 Removing containers keeps the host directories.
 
+On Docker Desktop, keep the deployment at its original path on the same file
+share. `docker compose up -d` reuses the saved library and volume IDs after a VM
+restart. For a move to a new directory or disk, use the cold restore procedure.
+
 ### Updates
 
-`scripts/update` upgrades an installed library. It needs a source checkout and
-Python 3, separate from normal installation and startup. Build or load the
-target app and storage images, and a backup-tool image built from the source of
-the **currently installed** version: the backup tool refuses libraries with a
-different schema version.
+`scripts/update` needs a source checkout, Python 3, the target app and storage
+images, and a backup tool that supports the installed SQLite schema and storage
+format. Build the backup tool before starting the update.
+
+**If Docker Desktop already refuses the old storage marker**, check that the
+storage container still mounts the original `data/media` directory. For a paired
+schema 7 library with a ready format 2 marker (including v0.31.0), build the
+tool from the checkout containing the storage fix. It can back up the stopped pair while the
+old image reports `storage marker belongs to a different physical volume root`.
+
+```sh
+docker build -f tools/backup/Dockerfile -t tag-files-cold-backup:installed .
+```
+
+For an ordinary update, use the tool from the **currently installed** version.
 
 ```sh
 installed=../tag-files-installed
 git worktree add "$installed" INSTALLED_TAG
 docker build -f "$installed/tools/backup/Dockerfile" \
   -t tag-files-cold-backup:installed "$installed"
+```
+
+Keep both service containers present. If they were removed, run
+`docker compose create` in the deployment directory. From the target checkout,
+start the update with the backup tool you built.
+
+```sh
 scripts/update --directory "$deployment" --version VERSION \
   --app-image APP_IMAGE --storage-image STORAGE_IMAGE --no-pull \
   --backup-tool-image tag-files-cold-backup:installed \
   --backup-destination "$HOME/tag-files-backups"
 ```
+
+The updated storage image checks the existing profile and native files before
+upgrading a stale marker in place. It keeps the SQLite pairing and media. Format
+3 requires the updated storage image. A pre-update format 2 backup can still
+start with the image recorded in its archive after a cold restore.
 
 Replace the uppercase values, and keep a checkout of each installed version for
 the next update's backup tool. The version must be strictly newer than the
@@ -244,8 +270,8 @@ tools/backup/cold-backup restore --image tag-files-cold-backup:local \
 mkdir -m 700 "$restored/scratch"
 ```
 
-The tool verifies the archive, rebases the physical directory pairing on the
-restored copies and publishes configuration only after the native restore
+The tool verifies the archive, assigns a new volume identity to the restored
+pair and publishes configuration only after the native restore
 succeeds. A failed restore keeps `.cold-restore-incomplete` markers and a
 `.<output>.restore-*` staging directory for inspection. The recorded images must
 be present locally.

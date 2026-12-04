@@ -35,11 +35,18 @@ func (p *Installation) BindLibrary(storageID, libraryID string) (StorageState, e
 	}
 	// Reload even after a prior atomic rename returned a directory-sync error;
 	// a persisted first winner must never be replaced using stale memory.
-	state, err := LoadState(p.root)
+	location, err := observeVolume(p.root)
 	if err != nil {
 		return StorageState{}, err
 	}
-	if state.FormatVersion != StorageFormatVersion || state.ID != p.State.ID || state.Engine != p.State.Engine || state.AppCredentialSHA256 != p.State.AppCredentialSHA256 || state.ConfigSHA256 != p.State.ConfigSHA256 || state.Phase != "ready" || (p.State.LibraryID != "" && state.LibraryID != p.State.LibraryID) {
+	if location.physical != p.physicalRoot {
+		return StorageState{}, ErrStorageVolumeChanged
+	}
+	state, err := loadStateAt(p.root, location)
+	if err != nil {
+		return StorageState{}, err
+	}
+	if state.FormatVersion != StorageFormatVersion || state.ID != p.State.ID || state.VolumeID != p.State.VolumeID || state.RootBinding != p.State.RootBinding || state.Engine != p.State.Engine || state.AppCredentialSHA256 != p.State.AppCredentialSHA256 || state.ConfigSHA256 != p.State.ConfigSHA256 || state.Phase != "ready" || (p.State.LibraryID != "" && state.LibraryID != p.State.LibraryID) {
 		return StorageState{}, ErrIncompatibleStorage
 	}
 	if state.ID != storageID || (state.LibraryID != "" && state.LibraryID != libraryID) {

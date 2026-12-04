@@ -75,7 +75,7 @@ func serveControl(w http.ResponseWriter, r *http.Request, p *Installation, crede
 			return
 		}
 		capacity, err := diskspace.Measure(p.root)
-		if err != nil || capacity.RootIdentity != state.VolumeID {
+		if err != nil || capacity.RootIdentity != p.physicalRoot {
 			reply(503, []byte(`{"error":"storage_unavailable"}`))
 			return
 		}

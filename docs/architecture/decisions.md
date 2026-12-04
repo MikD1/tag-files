@@ -2,6 +2,19 @@
 
 Newest first. Only decisions that are costly to reverse or would surprise a newcomer. Replaced decisions are marked "Superseded", not deleted.
 
+## 2026-12-04 Storage pairing survives a desktop file-share remount
+
+The volume ID recorded in SQLite also fences S3 requests and identifies a
+migration target. Storage format 3 preserves this ID across restarts. It binds
+the directory separately to the file share and its backing path on desktop
+mounts, or to the physical directory on native filesystems. Capacity checks use
+the physical directory observed at startup. A cold restore assigns the copy a
+new volume ID. A complete raw copy placed at the same shared path while stopped
+is indistinguishable from the original. Format 2 had no record of the shared
+path, so the first upgrade of a stale marker relies on the existing profile,
+journal and native files. Operators must use the original deployment for that
+upgrade and the cold restore tool for copies.
+
 ## 2026-11-26: The migration reads the legacy MinIO in place
 In the context of migrating legacy libraries of hundreds of GB, facing a migration that kept a rollback copy, a working MinIO copy and a source archive beside the new library (five times the library size in free space), we decided to start the installed legacy MinIO image on the original storage with the old container's user, command and settings, copy only the files migrated items use straight into the new storage, and keep no media copy or source archive, to need about the migrated size plus a reserve and read each file at most twice, accepting that MinIO writes its own service files under `.minio.sys` in the original storage, that the stopped old installation is the only rollback point and must not be started during the migration, and that files not migrated stay only there.
 

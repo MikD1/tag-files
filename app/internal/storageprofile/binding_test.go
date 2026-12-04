@@ -20,9 +20,7 @@ func TestStorageLibraryBindingIsDurableImmutableAndResumesAfterRestart(t *testin
 	if _, err := p.BindLibrary(id, library); err == nil {
 		t.Fatal("binding admitted before storage ready")
 	}
-	if err := p.RecordReady(); err != nil {
-		t.Fatal(err)
-	}
+	recordReadyFixture(t, p)
 	bound, err := p.BindLibrary(id, library)
 	if err != nil || bound.LibraryID != library {
 		t.Fatalf("binding: %+v %v", bound, err)
@@ -45,9 +43,7 @@ func TestStorageLibraryBindingIsDurableImmutableAndResumesAfterRestart(t *testin
 
 func TestConcurrentLibraryBindingHasExactlyOneDurableWinner(t *testing.T) {
 	p := prepare(t, t.TempDir())
-	if err := p.RecordReady(); err != nil {
-		t.Fatal(err)
-	}
+	recordReadyFixture(t, p)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	winner := ""
@@ -87,6 +83,7 @@ func TestStorageFormatUpgradePreservesIdentityAndRejectsFailedBindingWrite(t *te
 	old := before
 	old.FormatVersion = 1
 	old.VolumeID = ""
+	old.RootBinding = ""
 	data, err := json.Marshal(old)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +92,7 @@ func TestStorageFormatUpgradePreservesIdentityAndRejectsFailedBindingWrite(t *te
 		t.Fatal(err)
 	}
 	p = prepare(t, root)
-	if p.State.FormatVersion != 2 || p.State.ID != before.ID || p.State.ConfigSHA256 != before.ConfigSHA256 {
+	if p.State.FormatVersion != StorageFormatVersion || p.State.ID != before.ID || p.State.ConfigSHA256 != before.ConfigSHA256 {
 		t.Fatalf("upgrade replaced storage identity/config: %+v", p.State)
 	}
 	path := filepath.Join(root, StateFilename)

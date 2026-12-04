@@ -17,6 +17,10 @@ const proofDirectory = ".tag-files-mpu-proofs"
 const proofRecordLimit = 16 << 10
 
 type proofTuple struct{ Bucket, Key, UploadID string }
+type proofFormat struct {
+	Version   int    `json:"version"`
+	StorageID string `json:"storageId"`
+}
 type proofUpload struct {
 	Version              int        `json:"version"`
 	StorageID            string     `json:"storageId"`
@@ -77,31 +81,33 @@ func openProofStore(root, storageID string) (*proofStore, error) {
 	if err := cleanProofTemps(s.root); err != nil {
 		return nil, err
 	}
-	marker := struct {
-		Version   int    `json:"version"`
-		StorageID string `json:"storageId"`
-	}{1, storageID}
-	path := filepath.Join(s.root, "format.json")
-	var got struct {
-		Version   int    `json:"version"`
-		StorageID string `json:"storageId"`
-	}
-	err := s.read(path, &got)
+	err := s.readFormat()
 	if errors.Is(err, os.ErrNotExist) {
 		entries, readErr := boundedProofEntries(s.root, 0)
 		if readErr != nil || len(entries) != 0 {
 			return nil, fmt.Errorf("multipart proof format missing from nonempty journal")
 		}
-		if err = s.write(path, marker); err != nil {
+		if err = s.write(filepath.Join(s.root, "format.json"), proofFormat{1, storageID}); err != nil {
 			return nil, err
 		}
-	} else if err != nil || got.Version != marker.Version || got.StorageID != storageID {
-		return nil, fmt.Errorf("invalid/incompatible multipart proof format: %v", err)
+	} else if err != nil {
+		return nil, err
 	}
 	if err = s.durableDir(s.root); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+func (s *proofStore) readFormat() error {
+	var got proofFormat
+	if err := s.read(filepath.Join(s.root, "format.json"), &got); err != nil {
+		return err
+	}
+	if got.Version != 1 || got.StorageID != s.storageID {
+		return fmt.Errorf("invalid/incompatible multipart proof format")
+	}
+	return nil
 }
 
 func boundedProofEntries(path string, limit int) ([]os.DirEntry, error) {

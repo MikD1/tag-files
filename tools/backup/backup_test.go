@@ -31,6 +31,11 @@ func write(t *testing.T, p string, b []byte) {
 }
 func fixture(t *testing.T) Options {
 	t.Helper()
+	return fixtureWithStorageFormat(t, storageprofile.StorageFormatVersion)
+}
+
+func fixtureWithStorageFormat(t *testing.T, version int) Options {
+	t.Helper()
 	root := t.TempDir()
 	p := Paths{filepath.Join(root, "metadata"), filepath.Join(root, "storage"), filepath.Join(root, "deployment")}
 	db, e := store.Open(context.Background(), p.Metadata)
@@ -52,6 +57,17 @@ func fixture(t *testing.T) Options {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if version == 2 {
+		s.FormatVersion = 2
+		s.RootBinding = ""
+		s.VolumeID, e = storageprofile.VolumeIdentity(p.Storage)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = writeJSON(filepath.Join(p.Storage, storageprofile.StateFilename), s); e != nil {
+			t.Fatal(e)
+		}
+	}
 	if e = db.Write(context.Background(), func(tx *sql.Tx) error {
 		_, e := dbgen.New(tx).BindLibraryStorage(context.Background(), dbgen.BindLibraryStorageParams{StorageID: sql.NullString{String: s.ID, Valid: true}, StorageVolumeID: sql.NullString{String: s.VolumeID, Valid: true}, LibraryID: m.LibraryID})
 		return e
@@ -67,6 +83,8 @@ func fixture(t *testing.T) Options {
 	for _, v := range []string{"master/raft.dat", "filerldb2/CURRENT", "1.dat", "1.idx", ".hidden/mpu/part"} {
 		write(t, filepath.Join(p.Storage, v), []byte("retained "+v))
 	}
+	proof := `{"version":1,"storageId":"` + s.ID + `"}`
+	write(t, filepath.Join(p.Storage, ".tag-files-mpu-proofs/format.json"), []byte(`{"record":`+proof+`,"sha256":"`+digest([]byte(proof))+`"}`))
 	write(t, filepath.Join(p.Metadata, ".hidden"), []byte("application private state"))
 	write(t, filepath.Join(p.Deployment, "compose.yml"), []byte("services: {}\n"))
 	write(t, filepath.Join(p.Deployment, "secrets/s3_access_key"), []byte(strings.Repeat("a", 24)))
@@ -148,7 +166,16 @@ func TestColdLocksRefuseRunningWriters(t *testing.T) {
 	}
 }
 func TestRestoreRequiresEmptyTargetsAndRebasesOnlyPhysicalPair(t *testing.T) {
-	o := fixture(t)
+	testRestore(t, storageprofile.StorageFormatVersion)
+}
+
+func TestRestoreLegacyStorageArchive(t *testing.T) {
+	testRestore(t, 2)
+}
+
+func testRestore(t *testing.T, version int) {
+	t.Helper()
+	o := fixtureWithStorageFormat(t, version)
 	before, e := Backup(o)
 	if e != nil {
 		t.Fatal(e)
@@ -178,8 +205,23 @@ func TestRestoreRequiresEmptyTargetsAndRebasesOnlyPhysicalPair(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if state.VolumeID != m.StorageVolumeID.String {
+	if state.FormatVersion != version || state.VolumeID != m.StorageVolumeID.String || state.VolumeID != r.RestoredVolumeID {
 		t.Fatal("restored pair disagrees")
+	}
+	if version == 2 {
+		legacyID, err := storageprofile.VolumeIdentity(p.Storage)
+		if err != nil || state.VolumeID != legacyID || state.RootBinding != "" {
+			t.Fatalf("restored pair incompatible with archived v2 runtime: %v", err)
+		}
+		creds := aws.Credentials{AccessKeyID: strings.Repeat("a", 24), SecretAccessKey: strings.Repeat("s", 36)}
+		updated, err := storageprofile.Prepare(p.Storage, creds, -1, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer updated.Close()
+		if updated.State.FormatVersion != storageprofile.StorageFormatVersion || updated.State.RootBinding == "" || updated.State.VolumeID != r.RestoredVolumeID {
+			t.Fatal("upgraded runtime lost the restored v2 pair")
+		}
 	}
 	for _, v := range []struct{ root, path, want string }{{p.Metadata, ".hidden", "application private state"}, {p.Storage, ".hidden/mpu/part", "retained .hidden/mpu/part"}, {p.Deployment, "secrets/s3_secret_key", strings.Repeat("s", 36)}} {
 		got, e := os.ReadFile(filepath.Join(v.root, v.path))
@@ -192,6 +234,35 @@ func TestRestoreRequiresEmptyTargetsAndRebasesOnlyPhysicalPair(t *testing.T) {
 	}
 	if _, e = Verify(filepath.Join(o.Destination, o.Generation)); e != nil {
 		t.Fatalf("restore changed archive: %v", e)
+	}
+}
+
+func TestVerifyRequiresMatchingArchivedStorageFormat(t *testing.T) {
+	o := fixture(t)
+	if _, err := Backup(o); err != nil {
+		t.Fatal(err)
+	}
+	gen := filepath.Join(o.Destination, o.Generation)
+	path := filepath.Join(gen, "backup.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m Metadata
+	if err := strictJSON(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.StorageFormat = 2
+	if err := writeJSON(path, m); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(gen, "complete"), []byte(digest(raw)+"\n"))
+	if _, err := Verify(gen); err == nil {
+		t.Fatal("v3 marker accepted in a generation declaring storage format 2")
 	}
 }
 
