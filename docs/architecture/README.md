@@ -56,9 +56,11 @@ the owning jobs later reconcile uncertain object writes.
 `weed mini` on loopback, enforces global fsync, the private bucket and
 public-access block, and checks the storage profile before opening the gateway
 on port 8333. The gateway rejects requests whose expected storage, library or
-volume identity differs. Each gateway start draws a new boot epoch; requests
-bound to an earlier epoch are refused, so writes in flight across a storage
-restart are reconciled, not replayed. The gateway hashes multipart parts as
+volume identity differs. The storage marker also binds the data directory to its
+location. On Docker Desktop file shares this uses the share and backing path.
+On native filesystems it uses the filesystem and directory inode. Each gateway
+start draws a new boot epoch and refuses requests bound to an earlier epoch.
+The application reconciles writes in flight across a storage restart. The gateway hashes multipart parts as
 they stream and keeps a durable proof journal for reconciliation. Besides S3
 (AWS SDK v2), the application uses signed control endpoints on the gateway for
 one-time library pairing and capacity.

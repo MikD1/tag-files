@@ -16,6 +16,11 @@ func Measure(root string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	defer file.Close()
+	return MeasureFile(file)
+}
+
+// MeasureFile measures the directory identified by an already opened descriptor.
+func MeasureFile(file *os.File) (Snapshot, error) {
 	var fs syscall.Statfs_t
 	var stat syscall.Stat_t
 	if err := syscall.Fstat(int(file.Fd()), &stat); err != nil {

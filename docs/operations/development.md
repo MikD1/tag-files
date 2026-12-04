@@ -62,6 +62,22 @@ for `scripts/test_install_update.py` and `scripts/test_host_data.py`, and
 `go test` in `tools/migrate`. Integration harnesses create isolated libraries
 and may retain ignored failure reports.
 
+For the Docker Desktop restart regression, run the host-data integration test
+with `TMPDIR` on a writable VirtioFS or Docker Desktop file share. Supply the
+v0.31.0 storage image and the locally built current images. The test changes the
+inode of a stopped disposable library directory at the same path, reproduces
+the old refusal, runs the standard update and reads the photo after two more
+container recreations.
+
+```sh
+TMPDIR=/path/on/file-share TAG_FILES_DEPLOYMENT_INTEGRATION=1 \
+  TAG_FILES_DESKTOP_V2_IMAGE=ghcr.io/mikd1/tag-files-storage:0.31.0 \
+  TAG_FILES_APP_IMAGE=tag-files-app:local \
+  TAG_FILES_STORAGE_IMAGE=tag-files-storage:local-check \
+  TAG_FILES_BACKUP_IMAGE=tag-files-cold-backup:local-drill \
+  python3 -m unittest discover -s scripts -p test_host_data.py -v
+```
+
 ## Migration rehearsal
 
 After building the local app and storage images, rehearse the complete migration

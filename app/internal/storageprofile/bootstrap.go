@@ -21,7 +21,7 @@ const StateFilename = ".tag-files-storage.json"
 const lockFilename = ".tag-files-storage.lock"
 const stateTempPrefix = ".tag-files-storage-tmp-"
 const StorageEngine = "seaweedfs/4.53/leveldb2"
-const StorageFormatVersion = 2
+const StorageFormatVersion = 3
 
 var (
 	ErrStorageInUse        = errors.New("storage volume is already owned by another process")
@@ -39,15 +39,18 @@ type StorageState struct {
 	ConfigSHA256        string `json:"configSha256"`
 	LibraryID           string `json:"libraryId,omitempty"`
 	VolumeID            string `json:"volumeId,omitempty"`
+	RootBinding         string `json:"rootBinding,omitempty"`
 }
 
 type Installation struct {
-	State    StorageState
-	root     string
-	lock     *os.File
-	mu       sync.Mutex
-	closed   bool
-	closeErr error
+	State StorageState
+	root  string
+	// Physical identity measured when this process acquired the ownership lock.
+	physicalRoot string
+	lock         *os.File
+	mu           sync.Mutex
+	closed       bool
+	closeErr     error
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
@@ -57,17 +60,55 @@ func credentialDigest(c aws.Credentials) string {
 }
 func validDigest(value string) bool {
 	b, err := hex.DecodeString(value)
-	return err == nil && len(b) == sha256.Size
+	return err == nil && len(b) == sha256.Size && value == strings.ToLower(value)
 }
 
-func validateState(state StorageState) error {
-	if (state.FormatVersion != 1 && state.FormatVersion != StorageFormatVersion) || (state.FormatVersion == 1 && (state.LibraryID != "" || state.VolumeID != "")) || (state.FormatVersion == StorageFormatVersion && !validDigest(state.VolumeID)) || (state.LibraryID != "" && (domain.ValidateUUID(state.LibraryID) != nil || state.Phase != "ready")) || state.Engine != StorageEngine || domain.ValidateUUID(state.ID) != nil || (state.Phase != "initializing" && state.Phase != "ready") || !validDigest(state.AppCredentialSHA256) || (state.ConfigSHA256 != "" && !validDigest(state.ConfigSHA256)) || (state.Phase == "ready" && state.ConfigSHA256 == "") {
+// ValidateState checks the marker format without referring to a live volume.
+func ValidateState(state StorageState) error {
+	switch state.FormatVersion {
+	case 1:
+		if state.LibraryID != "" || state.VolumeID != "" || state.RootBinding != "" {
+			return ErrIncompatibleStorage
+		}
+	case 2:
+		if !validDigest(state.VolumeID) || state.RootBinding != "" {
+			return ErrIncompatibleStorage
+		}
+	case StorageFormatVersion:
+		if !validDigest(state.VolumeID) || !validDigest(state.RootBinding) {
+			return ErrIncompatibleStorage
+		}
+	default:
+		return ErrIncompatibleStorage
+	}
+	if (state.LibraryID != "" && (domain.ValidateUUID(state.LibraryID) != nil || state.Phase != "ready")) || state.Engine != StorageEngine || domain.ValidateUUID(state.ID) != nil || (state.Phase != "initializing" && state.Phase != "ready") || !validDigest(state.AppCredentialSHA256) || (state.ConfigSHA256 != "" && !validDigest(state.ConfigSHA256)) || (state.Phase == "ready" && state.ConfigSHA256 == "") {
 		return ErrIncompatibleStorage
 	}
 	return nil
 }
 
 func LoadState(root string) (StorageState, error) {
+	location, err := observeVolume(root)
+	if err != nil {
+		return StorageState{}, err
+	}
+	return loadStateForOpen(root, location)
+}
+
+// Check the ready files before starting the backend or reading a cold backup.
+// A directory at the same shared path can be replaced while stopped. Once
+// paired, its proof journal and native data must already exist.
+func loadStateForOpen(root string, location volumeLocation) (StorageState, error) {
+	state, err := loadStateAt(root, location)
+	if err == nil && state.FormatVersion == StorageFormatVersion && location.shared && state.LibraryID != "" {
+		if err := verifySharedStorage(root, state); err != nil {
+			return state, fmt.Errorf("%w: %v", ErrStorageVolumeChanged, err)
+		}
+	}
+	return state, err
+}
+
+func loadStateAt(root string, location volumeLocation) (StorageState, error) {
 	path := filepath.Join(root, StateFilename)
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -86,15 +127,21 @@ func LoadState(root string) (StorageState, error) {
 	if !json.Valid(data) || decoder.Decode(&state) != nil {
 		return state, ErrIncompatibleStorage
 	}
-	if err := validateState(state); err != nil {
+	if err := ValidateState(state); err != nil {
 		return state, err
 	}
-	if state.FormatVersion == StorageFormatVersion {
-		volume, err := VolumeIdentity(root)
-		if err != nil {
-			return state, err
+	switch state.FormatVersion {
+	case 2:
+		if state.VolumeID != location.physical {
+			if !location.shared || state.Phase != "ready" {
+				return state, ErrStorageVolumeChanged
+			}
+			if err := verifySharedStorage(root, state); err != nil {
+				return state, fmt.Errorf("%w: %v", ErrStorageVolumeChanged, err)
+			}
 		}
-		if state.VolumeID != volume {
+	case StorageFormatVersion:
+		if state.RootBinding != location.binding {
 			return state, ErrStorageVolumeChanged
 		}
 	}
@@ -116,8 +163,8 @@ func emptyUnownedRoot(root string) error {
 	})
 }
 
-func initialState(root string) (StorageState, bool, error) {
-	state, err := LoadState(root)
+func initialState(root string, location volumeLocation) (StorageState, bool, error) {
+	state, err := loadStateForOpen(root, location)
 	if err == nil {
 		return state, false, nil
 	}
@@ -134,6 +181,10 @@ func initialState(root string) (StorageState, bool, error) {
 // before any backend process or S3 request. It never adopts arbitrary existing
 // bytes or replaces credentials/configuration belonging to a ready installation.
 func Prepare(root string, app aws.Credentials, uid, gid int) (_ *Installation, err error) {
+	return prepareVolume(root, app, uid, gid, observeVolume)
+}
+
+func prepareVolume(root string, app aws.Credentials, uid, gid int, observe func(string) (volumeLocation, error)) (_ *Installation, err error) {
 	if _, markerErr := os.Lstat(filepath.Join(root, ".cold-restore-incomplete")); !errors.Is(markerErr, os.ErrNotExist) {
 		return nil, fmt.Errorf("incomplete external cold restore; restore into new empty volumes before starting storage")
 	}
@@ -152,7 +203,11 @@ func Prepare(root string, app aws.Credentials, uid, gid int) (_ *Installation, e
 		return nil, err
 	}
 	// Reject unknown state/data before even creating an ownership lock file.
-	if _, _, err := initialState(root); err != nil {
+	location, err := observe(root)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := initialState(root, location); err != nil {
 		return nil, err
 	}
 	lock, err := os.OpenFile(filepath.Join(root, lockFilename), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
@@ -176,17 +231,25 @@ func Prepare(root string, app aws.Credentials, uid, gid int) (_ *Installation, e
 		}
 		return nil, err
 	}
-	state, fresh, err := initialState(root)
+	lockedLocation, err := observe(root)
+	if err != nil {
+		return nil, err
+	}
+	currentLock, err := os.Lstat(filepath.Join(root, lockFilename))
+	if err != nil {
+		return nil, err
+	}
+	if lockedLocation != location || !os.SameFile(info, currentLock) {
+		return nil, ErrStorageVolumeChanged
+	}
+	p.physicalRoot = location.physical
+	state, fresh, err := initialState(root, location)
 	if err != nil {
 		return nil, err
 	}
 	appHash := credentialDigest(app)
 	if fresh {
-		volume, err := VolumeIdentity(root)
-		if err != nil {
-			return nil, err
-		}
-		state = StorageState{FormatVersion: StorageFormatVersion, Engine: StorageEngine, ID: domain.NewUUID(), Phase: "initializing", AppCredentialSHA256: appHash, VolumeID: volume}
+		state = StorageState{FormatVersion: StorageFormatVersion, Engine: StorageEngine, ID: domain.NewUUID(), Phase: "initializing", AppCredentialSHA256: appHash, VolumeID: newVolumeID(), RootBinding: location.binding}
 		if err := writeState(root, state); err != nil {
 			return nil, err
 		}
@@ -246,18 +309,13 @@ func Prepare(root string, app aws.Credentials, uid, gid int) (_ *Installation, e
 	if state.ConfigSHA256 != "" && state.ConfigSHA256 != hash {
 		return nil, ErrIncompatibleStorage
 	}
-	if state.ConfigSHA256 == "" {
+	if state.ConfigSHA256 == "" || state.FormatVersion != StorageFormatVersion {
 		state.ConfigSHA256 = hash
-		if err := writeState(root, state); err != nil {
-			return nil, err
+		if state.FormatVersion == 1 {
+			state.VolumeID = newVolumeID()
 		}
-	}
-	if state.FormatVersion == 1 {
 		state.FormatVersion = StorageFormatVersion
-		state.VolumeID, err = VolumeIdentity(root)
-		if err != nil {
-			return nil, err
-		}
+		state.RootBinding = location.binding
 		if err := writeState(root, state); err != nil {
 			return nil, err
 		}
@@ -314,7 +372,7 @@ func atomicFile(path string, data []byte, uid, gid int) (err error) {
 }
 
 func writeState(root string, state StorageState) error {
-	if err := validateState(state); err != nil {
+	if err := ValidateState(state); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(state, "", "  ")

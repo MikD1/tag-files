@@ -23,6 +23,7 @@ class HostDataIntegration(unittest.TestCase):
     def test_installer_recreate_backup_update_and_restore_preserve_host_library(self):
         app = os.environ.get('TAG_FILES_APP_IMAGE', 'tag-files-app:local')
         storage = os.environ.get('TAG_FILES_STORAGE_IMAGE', 'tag-files-storage:local-check')
+        legacy_storage = os.environ.get('TAG_FILES_DESKTOP_V2_IMAGE')
         tool = os.environ.get('TAG_FILES_BACKUP_IMAGE', 'tag-files-cold-backup:local-drill')
         project = 'tag-files-host-data-' + uuid.uuid4().hex[:10]
         with socket.socket() as sock:
@@ -66,7 +67,7 @@ class HostDataIntegration(unittest.TestCase):
             current = deployment
             try:
                 run(['sh', ROOT / 'scripts/setup.sh', '--version', 'v0.1.2', '--skip-pull',
-                     '--app-image', app, '--storage-image', storage, '--project', project,
+                     '--app-image', app, '--storage-image', legacy_storage or storage, '--project', project,
                      '--port', port, '--directory', deployment])
                 for name in ('data', 'data/metadata', 'data/media', 'scratch'):
                     info = (deployment / name).stat()
@@ -112,6 +113,30 @@ class HostDataIntegration(unittest.TestCase):
                     self.assertEqual(request(route), expected)
                 self.assertEqual(request(content_url, raw=True), fixture)
 
+                media = deployment / 'data/media'
+                marker = media / '.tag-files-storage.json'
+
+                def change_root_inode():
+                    # Only the disposable root inode changes. Move the original
+                    # files back to their original names, including the marker.
+                    run(['docker', 'compose', 'stop'], deployment)
+                    old_root = work / ('previous-media-' + uuid.uuid4().hex)
+                    media.rename(old_root)
+                    media.mkdir(mode=0o700)
+                    self.assertNotEqual(media.stat().st_ino, old_root.stat().st_ino)
+                    for entry in old_root.iterdir():
+                        entry.rename(media / entry.name)
+
+                if legacy_storage:
+                    old_marker = json.loads(marker.read_bytes())
+                    self.assertEqual(old_marker['formatVersion'], 2)
+                    change_root_inode()
+                    run(['docker', 'compose', 'start', 'storage'], deployment)
+                    deadline = time.monotonic() + 30
+                    while 'different physical volume root' not in run(['docker', 'compose', 'logs', 'storage'], deployment):
+                        self.assertLess(time.monotonic(), deadline, 'legacy storage did not reject the changed fingerprint')
+                        time.sleep(0.25)
+
                 # Unrelated host files must not be traversed as configuration.
                 (deployment / 'unrelated').mkdir()
                 (deployment / 'unrelated/excluded').symlink_to('/not/a/backup/input')
@@ -120,6 +145,18 @@ class HostDataIntegration(unittest.TestCase):
                      '--backup-tool-image', tool, '--backup-destination', work / 'backups',
                      '--backup-generation', 'before-update'])
                 ready()
+                if legacy_storage:
+                    upgraded = marker.read_bytes()
+                    state = json.loads(upgraded)
+                    self.assertEqual(state['formatVersion'], 3)
+                    for field in ('id', 'libraryId', 'volumeId'):
+                        self.assertEqual(state[field], old_marker[field])
+                    for _ in range(2):
+                        change_root_inode()
+                        run(['docker', 'compose', 'up', '--force-recreate', '-d'], deployment)
+                        ready()
+                        self.assertEqual(marker.read_bytes(), upgraded)
+                        self.assertEqual(request(content_url, raw=True), fixture)
                 archive = work / 'backups/before-update'
                 self.assertTrue((archive / 'complete').is_file())
                 with tarfile.open(archive / 'deployment.tar') as config_archive:
