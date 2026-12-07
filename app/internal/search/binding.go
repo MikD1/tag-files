@@ -112,7 +112,7 @@ func eachTerm(e *Expr, fn func(*Term)) {
 }
 
 // Bind is used only for an explicit text create/edit or an ad-hoc query.
-// A saved search is executed by its stored AST, never by rebinding its labels.
+// Category queries execute using their stored AST and bound tag IDs.
 func Bind(e *Expr, tags []NamedTag) (*Expr, error) {
 	if err := Validate(e); err != nil {
 		return nil, err

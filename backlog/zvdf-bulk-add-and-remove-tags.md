@@ -25,8 +25,6 @@ Bulk editing in list view replaces the whole tag set and the collection of the s
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Today: atomic bulk replace for 1–500 items in `app/internal/catalog/metadata.go`.
 - New API operations need per-item version checks and idempotency like the existing commands.
 - Docs: `docs/product/README.md`.

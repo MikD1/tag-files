@@ -57,7 +57,6 @@ CREATE TABLE saved_searches (
     id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id BETWEEN 1 AND 9007199254740991),
     name TEXT NOT NULL,
     query_text TEXT NOT NULL,
-    legacy_source_text TEXT,
     query_ast_json TEXT NOT NULL CHECK (json_valid(query_ast_json)),
     parser_version INTEGER NOT NULL,
     media_kind TEXT CHECK (media_kind IN ('Unknown','Text','Image','Video','Audio')),

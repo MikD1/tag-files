@@ -49,7 +49,7 @@ func TestSchemaSixUpgradeRebuildsOnlyPublishedDerivedVideoPosters(t *testing.T) 
 		{"Video", "derived", "poster-v1", "ready", "published", "queued", true},
 		{"Video", "derived", "poster-v1", "ready", "published", "failed", true},
 		{"Image", "derived", "poster-v1", "ready", "published", "", false},
-		{"Video", "legacy", "poster-v1", "ready", "published", "", false},
+		{"Video", "upload", "poster-v1", "ready", "published", "", false},
 		{"Video", "derived", "future", "ready", "published", "", false},
 		{"Video", "derived", "poster-v1", "missing", "published", "", false},
 		{"Video", "derived", "poster-v1", "deleting", "published", "", false},

@@ -188,9 +188,9 @@ func TestCompletePaginationAndRandomSeedSurvivePages(t *testing.T) {
 	}
 }
 
-func TestFilterIntersectionSavedSourceAndExactSimilar(t *testing.T) {
+func TestFilterIntersectionCategorySourceAndExactSimilar(t *testing.T) {
 	s := library(t)
-	var savedID int64
+	var categoryID int64
 	write(t, s, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO tags(id,name) VALUES(1,'cat'),(2,'dog'),(3,'extra');INSERT INTO collections(id,name) VALUES(1,'One'),(2,'Two')`); err != nil {
 			return err
@@ -205,8 +205,8 @@ func TestFilterIntersectionSavedSourceAndExactSimilar(t *testing.T) {
 				return err
 			}
 		}
-		saved, err := organization.CreateSavedSearch(ctx, tx, organization.NewSavedSearch{Name: "Cats video", QueryText: "cat", MediaKind: ptr(domain.Video)})
-		savedID = saved.ID
+		category, err := organization.CreateCategory(ctx, tx, organization.NewCategory{Name: "Cats video", QueryText: "cat", MediaKind: ptr(domain.Video)})
+		categoryID = category.ID
 		return err
 	})
 	result, err := List(ctx, s.Reader(), ListOptions{Filter: Filter{Query: ptr("cat"), Kind: ptr(domain.Video), CollectionID: ptr(int64(1))}})
@@ -216,14 +216,14 @@ func TestFilterIntersectionSavedSourceAndExactSimilar(t *testing.T) {
 	if got := itemIDs(result.Items); !reflect.DeepEqual(got, []int64{3}) {
 		t.Fatal(got)
 	}
-	result, err = List(ctx, s.Reader(), ListOptions{Filter: Filter{SavedSearchID: &savedID}})
+	result, err = List(ctx, s.Reader(), ListOptions{Filter: Filter{CategoryID: &categoryID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := itemIDs(result.Items); !reflect.DeepEqual(got, []int64{3, 2}) {
 		t.Fatal(got)
 	}
-	if _, err := List(ctx, s.Reader(), ListOptions{Filter: Filter{SavedSearchID: &savedID, Query: ptr("")}}); err == nil {
+	if _, err := List(ctx, s.Reader(), ListOptions{Filter: Filter{CategoryID: &categoryID, Query: ptr("")}}); err == nil {
 		t.Fatal("mixed filter sources accepted")
 	}
 	similar, err := Similar(ctx, s.Reader(), 1, 1, 24)

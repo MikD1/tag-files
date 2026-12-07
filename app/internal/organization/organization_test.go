@@ -34,13 +34,13 @@ func write(t *testing.T, s *store.Store, fn func(*sql.Tx) error) {
 	}
 }
 
-func ids(t *testing.T, s *store.Store, savedID int64) []int64 {
+func ids(t *testing.T, s *store.Store, categoryID int64) []int64 {
 	t.Helper()
-	saved, err := dbgen.New(s.Reader()).GetSavedSearch(ctx, savedID)
+	category, err := dbgen.New(s.Reader()).GetCategory(ctx, categoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ast, err := SavedAST(saved)
+	ast, err := CategoryAST(category)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,35 +67,35 @@ func ids(t *testing.T, s *store.Store, savedID int64) []int64 {
 	return got
 }
 
-func TestRenamePreservesSavedResultsWithoutResolvingUnrelatedNames(t *testing.T) {
+func TestRenamePreservesCategoryResultsWithoutResolvingUnrelatedNames(t *testing.T) {
 	s := library(t)
 	var tag dbgen.Tag
-	var saved dbgen.SavedSearch
+	var category dbgen.Category
 	write(t, s, func(tx *sql.Tx) error {
 		var err error
 		tag, err = CreateTag(ctx, tx, "a")
 		if err != nil {
 			return err
 		}
-		saved, err = CreateSavedSearch(ctx, tx, NewSavedSearch{Name: "Not x", QueryText: "a && !x"})
+		category, err = CreateCategory(ctx, tx, NewCategory{Name: "Not x", QueryText: "a && !x"})
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(`INSERT INTO items(id,media_kind,uploaded_at_utc,state) VALUES(1,'Image','2026-11-14T00:00:00.0000000Z','missing'),(2,'Image','2026-11-14T00:00:00.0000000Z','missing');INSERT INTO item_tags VALUES(1,1)`)
 		return err
 	})
-	if got := ids(t, s, saved.ID); !reflect.DeepEqual(got, []int64{1}) {
+	if got := ids(t, s, category.ID); !reflect.DeepEqual(got, []int64{1}) {
 		t.Fatal(got)
 	}
 	write(t, s, func(tx *sql.Tx) error { _, err := RenameTag(ctx, tx, tag.ID, tag.Version, "x"); return err })
-	if got := ids(t, s, saved.ID); !reflect.DeepEqual(got, []int64{1}) {
-		t.Fatalf("rename changed saved result: %v", got)
+	if got := ids(t, s, category.ID); !reflect.DeepEqual(got, []int64{1}) {
+		t.Fatalf("rename changed category result: %v", got)
 	}
-	after, err := dbgen.New(s.Reader()).GetSavedSearch(ctx, saved.ID)
+	after, err := dbgen.New(s.Reader()).GetCategory(ctx, category.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.QueryText != "x && !x" || after.Version != 2 || after.QueryAstJson != saved.QueryAstJson {
+	if after.QueryText != "x && !x" || after.Version != 2 || after.QueryAstJson != category.QueryAstJson {
 		t.Fatalf("rename corrupted binding: %+v", after)
 	}
 	if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := RenameTag(ctx, tx, tag.ID, tag.Version, "stale"); return err }); !errors.Is(err, domain.ErrStaleVersion) {
@@ -104,27 +104,27 @@ func TestRenamePreservesSavedResultsWithoutResolvingUnrelatedNames(t *testing.T)
 	// Explicit text editing deliberately rebinds both occurrences to x.
 	write(t, s, func(tx *sql.Tx) error {
 		text := after.QueryText
-		_, err := PatchSavedSearch(ctx, tx, saved.ID, after.Version, SavedSearchPatch{QueryText: &text})
+		_, err := PatchCategory(ctx, tx, category.ID, after.Version, CategoryPatch{QueryText: &text})
 		return err
 	})
-	if got := ids(t, s, saved.ID); len(got) != 0 {
+	if got := ids(t, s, category.ID); len(got) != 0 {
 		t.Fatalf("explicit edit did not rebind: %v", got)
 	}
 }
 
 func TestTagCreateExpandsDuplicateAndUnresolvedSearchesAtomically(t *testing.T) {
 	s := library(t)
-	var a, b dbgen.SavedSearch
+	var a, b dbgen.Category
 	write(t, s, func(tx *sql.Tx) error {
 		if _, err := CreateTag(ctx, tx, "cat"); err != nil {
 			return err
 		}
 		var err error
-		a, err = CreateSavedSearch(ctx, tx, NewSavedSearch{Name: "Cats", QueryText: "cat"})
+		a, err = CreateCategory(ctx, tx, NewCategory{Name: "Cats", QueryText: "cat"})
 		if err != nil {
 			return err
 		}
-		b, err = CreateSavedSearch(ctx, tx, NewSavedSearch{Name: "Dogs", QueryText: "dog"})
+		b, err = CreateCategory(ctx, tx, NewCategory{Name: "Dogs", QueryText: "dog"})
 		return err
 	})
 	write(t, s, func(tx *sql.Tx) error {
@@ -144,7 +144,7 @@ func TestTagCreateExpandsDuplicateAndUnresolvedSearchesAtomically(t *testing.T) 
 		t.Fatal(got)
 	}
 	q := dbgen.New(s.Reader())
-	astRow, err := q.GetSavedSearch(ctx, a.ID)
+	astRow, err := q.GetCategory(ctx, a.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,34 +160,34 @@ func TestTagCreateExpandsDuplicateAndUnresolvedSearchesAtomically(t *testing.T) 
 	}
 	// Corrupt executable AST must roll back the new tag and every category update.
 	write(t, s, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE saved_searches SET query_ast_json='{"op":"tag"}' WHERE id=?`, b.ID)
+		_, err := tx.Exec(`UPDATE categories SET query_ast_json='{"op":"tag"}' WHERE id=?`, b.ID)
 		return err
 	})
 	err = s.Write(ctx, func(tx *sql.Tx) error { _, err := CreateTag(ctx, tx, "cat"); return err })
 	if err == nil {
-		t.Fatal("invalid saved AST accepted")
+		t.Fatal("invalid category AST accepted")
 	}
 	tags, err := q.ListTags(ctx)
 	if err != nil || len(tags) != 3 {
 		t.Fatalf("partial tag create: %v %v", tags, err)
 	}
-	still, err := q.GetSavedSearch(ctx, a.ID)
+	still, err := q.GetCategory(ctx, a.ID)
 	if err != nil || still.Version != astRow.Version {
 		t.Fatalf("partial category update: %+v %v", still, err)
 	}
 }
 
-func TestNameOnlySavedPatchPreservesASTAndInvalidInputDoesNotSave(t *testing.T) {
+func TestNameOnlyCategoryPatchPreservesASTAndInvalidInputDoesNotSave(t *testing.T) {
 	s := library(t)
-	var row dbgen.SavedSearch
+	var row dbgen.Category
 	write(t, s, func(tx *sql.Tx) error {
 		var err error
-		row, err = CreateSavedSearch(ctx, tx, NewSavedSearch{Name: "Unknown", QueryText: "!missing"})
+		row, err = CreateCategory(ctx, tx, NewCategory{Name: "Unknown", QueryText: "!missing"})
 		return err
 	})
 	write(t, s, func(tx *sql.Tx) error {
 		name := "Renamed"
-		after, err := PatchSavedSearch(ctx, tx, row.ID, row.Version, SavedSearchPatch{Name: &name})
+		after, err := PatchCategory(ctx, tx, row.ID, row.Version, CategoryPatch{Name: &name})
 		if err != nil {
 			return err
 		}
@@ -196,13 +196,13 @@ func TestNameOnlySavedPatchPreservesASTAndInvalidInputDoesNotSave(t *testing.T) 
 		}
 		return nil
 	})
-	for _, in := range []NewSavedSearch{{Name: "", QueryText: "cat"}, {Name: "Bad query", QueryText: "cat$"}, {Name: "Invalid type", MediaKind: kindPtr(domain.MediaKind("Banana"))}} {
-		if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := CreateSavedSearch(ctx, tx, in); return err }); err == nil {
-			t.Fatalf("invalid saved search: %+v", in)
+	for _, in := range []NewCategory{{Name: "", QueryText: "cat"}, {Name: "Bad query", QueryText: "cat$"}, {Name: "Invalid type", MediaKind: kindPtr(domain.MediaKind("Banana"))}} {
+		if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := CreateCategory(ctx, tx, in); return err }); err == nil {
+			t.Fatalf("invalid category: %+v", in)
 		}
 	}
 	var n int
-	if err := s.Reader().QueryRow(`SELECT count(*) FROM saved_searches`).Scan(&n); err != nil || n != 1 {
+	if err := s.Reader().QueryRow(`SELECT count(*) FROM categories`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("invalid persisted: %d %v", n, err)
 	}
 }
@@ -235,7 +235,7 @@ func TestCollectionDeletionPreservesItemsAndBumpsTheirVersions(t *testing.T) {
 	}
 }
 
-func TestTagNamesAndGlobalStatisticsPreserveLegacyGrouping(t *testing.T) {
+func TestTagNamesAndGlobalStatisticsGroupByExactName(t *testing.T) {
 	s := library(t)
 	write(t, s, func(tx *sql.Tx) error {
 		for _, name := range []string{"cat", "cat", "Cat", "unused", "кошки-猫"} {
@@ -283,18 +283,18 @@ func TestRemainingOrganizationCRUDAndFullCollectionDirectory(t *testing.T) {
 				return err
 			}
 		}
-		saved, err := CreateSavedSearch(ctx, tx, NewSavedSearch{Name: "Videos", MediaKind: kindPtr(domain.Video)})
+		category, err := CreateCategory(ctx, tx, NewCategory{Name: "Videos", MediaKind: kindPtr(domain.Video)})
 		if err != nil {
 			return err
 		}
-		cleared, err := PatchSavedSearch(ctx, tx, saved.ID, saved.Version, SavedSearchPatch{SetMediaKind: true})
+		cleared, err := PatchCategory(ctx, tx, category.ID, category.Version, CategoryPatch{SetMediaKind: true})
 		if err != nil {
 			return err
 		}
 		if cleared.MediaKind.Valid {
 			t.Fatal("explicit NULL kind ignored")
 		}
-		if err := DeleteSavedSearch(ctx, tx, saved.ID, cleared.Version); err != nil {
+		if err := DeleteCategory(ctx, tx, category.ID, cleared.Version); err != nil {
 			return err
 		}
 		return nil
@@ -307,8 +307,8 @@ func TestRemainingOrganizationCRUDAndFullCollectionDirectory(t *testing.T) {
 	if len(collections) != 351 || collections[0].Name != "Collection 000" || collections[350].Name != "Renamed" {
 		t.Fatalf("directory truncated or unsorted: %d", len(collections))
 	}
-	if _, err := q.GetSavedSearch(ctx, 1); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("saved search deletion: %v", err)
+	if _, err := q.GetCategory(ctx, 1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("category deletion: %v", err)
 	}
 }
 

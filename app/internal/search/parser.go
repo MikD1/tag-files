@@ -47,9 +47,7 @@ type SyntaxError struct {
 
 func (e *SyntaxError) Error() string { return fmt.Sprintf("%s at position %d", e.Message, e.Position) }
 
-// .NET char.IsLetterOrDigit operates on UTF-16 code units: supplementary
-// letters are surrogate pairs and were never valid legacy tag characters.
-// IsDigit is decimal Nd, not the broader Unicode Number category.
+// Tag names use letters, decimal digits and hyphens in the Basic Multilingual Plane.
 func tagRune(r rune) bool {
 	return r <= 0xffff && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-')
 }

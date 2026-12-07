@@ -9,7 +9,7 @@ Building from source and running checks: [development](development.md).
 | Environment | Where | How it is deployed |
 |---|---|---|
 | Local installation | Owner's machine with Docker (Linux amd64/arm64, or Docker Desktop), loopback at `http://localhost:8080` | Install with `setup.sh` and update with Docker Compose |
-| Release channel | GitHub Releases and `ghcr.io/mikd1/tag-files-{app,storage,migrate}` | `Publish` workflow on a `v*` tag |
+| Release channel | GitHub Releases and `ghcr.io/mikd1/tag-files-{app,storage}` | `Publish` workflow on a `v*` tag |
 | Development | Developer machine | Source builds and disposable libraries, see [development](development.md) |
 
 ## Deploy
@@ -75,10 +75,8 @@ restart. For a move to a new directory or disk, use the cold restore procedure.
 
 ### Updates
 
-Run this in the deployment directory. This procedure applies to libraries with
-the `app` and `storage` services. For a legacy installation using MinIO, follow
-the [migration guide](migration.md). The default installer already configures
-updates. To enable them on a standard older installation or completed migration:
+Run these commands in the deployment directory. The default installer configures
+the stable release channel. To switch a pinned installation to that channel:
 
 1. In the directory containing `.env`, replace just `compose.yml` with
    [compose.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.yml).
@@ -114,21 +112,16 @@ images, and a backup tool that supports the installed SQLite schema and storage
 format. It operates on deployments whose Compose file selects the exact image IDs from `.env`. Build the
 backup tool before starting this update and set `deployment` to the installed directory.
 
-**If Docker Desktop already refuses the old storage marker**, check that the
-storage container still mounts the original `data/media` directory. For a paired
-schema 7 library with a ready format 2 marker (including v0.31.0), build the
-tool from the checkout containing the storage fix. It can back up the stopped pair while the
-old image reports `storage marker belongs to a different physical volume root`.
+For a routine pinned update, set `BACKUP_TAG` to the installed release tag.
+If Docker Desktop reports `storage marker belongs to a different physical volume root`,
+first check that storage still mounts the original `data/media` directory. For
+a paired schema 7 library with a ready format 2 marker (including v0.31.0),
+set `BACKUP_TAG=v0.32.0`. The backup tool at that tag can verify the stopped
+pair on the original file share even after its directory inode changes.
 
 ```sh
-docker build -f tools/backup/Dockerfile -t tag-files-cold-backup:installed .
-```
-
-For other pinned updates, use the tool from the **currently installed** version.
-
-```sh
-installed=../tag-files-installed
-git worktree add "$installed" INSTALLED_TAG
+installed=../tag-files-backup-source
+git worktree add --detach "$installed" "$BACKUP_TAG"
 docker build -f "$installed/tools/backup/Dockerfile" \
   -t tag-files-cold-backup:installed "$installed"
 ```
@@ -183,24 +176,19 @@ For a tagged commit, `Build` skips its copy and links to the active or successfu
 runs the checks. Push the branch and tag together as above to avoid starting a
 development build before the tag exists.
 
-The `Publish` workflow promotes the tested images to
-`ghcr.io/mikd1/tag-files-app:0.21.0`, `ghcr.io/mikd1/tag-files-storage:0.21.0` and
-`ghcr.io/mikd1/tag-files-migrate:0.21.0`. Every stable publication also moves the
-`0.21` and `latest` tags, even for an older patch line. The separate `:stable`
-tag on app and storage advances only to the same or a higher stable release.
-Publication of this pair is serialized across releases. Native checks include a
-migration rehearsal on disposable SQLite/MinIO libraries, which checks that the
-old installation stays unchanged as the rollback point, before the image
-identities are sealed. After publication the workflow creates the release and
-attaches `setup.sh`, `compose.yml`, `migrate.sh`, `migration.env` and
-`SHA256SUMS`. The release's `compose.yml` contains the repository's
-public app and storage image names.
+The `Publish` workflow promotes both tested images to
+`ghcr.io/mikd1/tag-files-app:0.21.0` and `ghcr.io/mikd1/tag-files-storage:0.21.0`.
+Every stable publication also moves the `0.21` and `latest` tags, even for an
+older patch line. The separate `:stable` tag on both images advances only to
+the same or a higher stable release. Publication of this pair is serialized
+across releases. The workflow attaches `setup.sh`, `compose.yml` and `SHA256SUMS`
+to the stable release. The Compose file names the two public stable images.
 
 Publishing a release on GitHub's Releases page also runs the workflow.
 Prerelease tags such as `v0.21.0-rc.1` publish only version-specific images and a
 prerelease without installer assets.
 
-For the first publication, set the three GHCR packages to **Public** so images
+For the first publication, set both GHCR packages to **Public** so images
 can be pulled anonymously. The publish job uses `GITHUB_TOKEN` with
 `contents: write` and `packages: write`. To prepare the installer assets locally
 (`--repository` defaults to `$GITHUB_REPOSITORY`; the directory must not exist):
@@ -226,10 +214,6 @@ Secrets (values never leave the deployment):
   mounted into both containers as Compose secrets.
 - `data/media/config/s3.json`: the storage's copy of the app credential and a
   bootstrap admin credential.
-- `TARGET_DIR.migration/` after a migration: copies of source and target
-  credentials (`source-secrets/`, `target-secrets/`, `source-minio.env`) and the
-  small rollback copy of the legacy database and deployment files
-  (`legacy-files/`).
 
 The application reads these environment variables:
 
@@ -269,7 +253,8 @@ script pins the stopped containers in the archive. An older host script such
 as v0.31.0 would copy `:stable` unchanged. Set `installed_source` to the
 checkout for the app version shown above to build its matching backup image.
 Set `deployment` to the installed directory. Keep both service containers present.
-For a migrated installation substitute its project's container names for `tag-files-*-1`.
+If you chose a custom Compose project name, substitute the container names from
+`docker compose ps -a` in the commands below.
 
 ```sh
 docker build -f "$installed_source/tools/backup/Dockerfile" -t tag-files-cold-backup:local "$installed_source"
@@ -349,8 +334,6 @@ file when returning the restored deployment to the stable channel.
 
 ## Runbooks
 
-- [Migrate a legacy installation](migration.md), including interruption and
-  recovery.
 - Failed setup: see [fresh installation](#fresh-installation).
 - Failed or blocked update: follow [Updates](#updates) for pull and startup
   retries. Use a verified pre-update backup if a rollback is needed.

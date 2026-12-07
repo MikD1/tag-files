@@ -84,7 +84,7 @@ func setup(t testing.TB, kind, contentType string, sizes ...int64) *fixture {
 		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES(?,'2001-01-01T00:00:00.0000000Z','importing') RETURNING id", kind).Scan(&f.item); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,?,?,?,'legacy','published')", f.id, f.item, f.key, size, hex.EncodeToString(sum[:]), contentType); err != nil {
+		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,?,?,?,'upload','published')", f.id, f.item, f.key, size, hex.EncodeToString(sum[:]), contentType); err != nil {
 			return err
 		}
 		return q.MarkItemReady(ctx, dbgen.MarkItemReadyParams{ID: f.item, PrimaryAssetID: sql.NullString{String: f.id, Valid: true}})
@@ -413,13 +413,13 @@ func TestMediaMultipartRangesUseExactBytesAndLength(t *testing.T) {
 	}
 }
 
-func TestLegacyAndActiveMediaAreSafeDownloads(t *testing.T) {
+func TestMediaOutsideInlineAllowlistAreSafeDownloads(t *testing.T) {
 	for _, tc := range []struct{ kind, mime string }{{"Text", "text/html"}, {"Unknown", "image/svg+xml"}, {"Audio", "audio/flac"}, {"Image", "image/svg+xml"}} {
 		t.Run(tc.kind+tc.mime, func(t *testing.T) {
 			f := setup(t, tc.kind, tc.mime)
 			w := f.request("GET")
 			if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), content) || w.Header().Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") || w.Header().Get("X-Content-Type-Options") != "nosniff" {
-				t.Fatalf("unsafe legacy response: %d %v", w.Code, w.Header())
+				t.Fatalf("unsafe download response: %d %v", w.Code, w.Header())
 			}
 		})
 	}
@@ -441,7 +441,7 @@ func TestDeletedForeignAndCandidateMediaNeverReachStorage(t *testing.T) {
 					_, err := tx.Exec("UPDATE assets SET state='candidate',item_id=NULL WHERE id=?", f.id)
 					return err
 				case "foreign":
-					_, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'poster','tag-files','foreign/bytes',1,?,'image/jpeg','legacy','published')", domain.NewUUID(), f.item, strings.Repeat("a", 64))
+					_, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'poster','tag-files','foreign/bytes',1,?,'image/jpeg','upload','published')", domain.NewUUID(), f.item, strings.Repeat("a", 64))
 					if err != nil {
 						return err
 					}

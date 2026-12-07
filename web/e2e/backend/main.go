@@ -68,7 +68,7 @@ func run() error {
 		}
 		for id := 1; id <= 324; id++ {
 			asset := fmt.Sprintf("00000000-0000-4000-8000-%012d", id)
-			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,'Image',?,1,'Legacy text stays private','importing')", id, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
+			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,'Image',?,1,'Fixture description','importing')", id, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','fixture',?,?,?,'image/png','fixture','verified')", asset, id, asset, imageBytes.Len(), digest); err != nil {

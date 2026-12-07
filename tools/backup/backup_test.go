@@ -169,7 +169,7 @@ func TestRestoreRequiresEmptyTargetsAndRebasesOnlyPhysicalPair(t *testing.T) {
 	testRestore(t, storageprofile.StorageFormatVersion)
 }
 
-func TestRestoreLegacyStorageArchive(t *testing.T) {
+func TestRestoreFormat2StorageArchive(t *testing.T) {
 	testRestore(t, 2)
 }
 
@@ -209,8 +209,8 @@ func testRestore(t *testing.T, version int) {
 		t.Fatal("restored pair disagrees")
 	}
 	if version == 2 {
-		legacyID, err := storageprofile.VolumeIdentity(p.Storage)
-		if err != nil || state.VolumeID != legacyID || state.RootBinding != "" {
+		physicalID, err := storageprofile.VolumeIdentity(p.Storage)
+		if err != nil || state.VolumeID != physicalID || state.RootBinding != "" {
 			t.Fatalf("restored pair incompatible with archived v2 runtime: %v", err)
 		}
 		creds := aws.Credentials{AccessKeyID: strings.Repeat("a", 24), SecretAccessKey: strings.Repeat("s", 36)}
@@ -651,7 +651,7 @@ func TestReadyLibraryWithoutAnyChunkDataCannotPublish(t *testing.T) {
 	}
 	asset := "74fe097b-d624-45f6-9c45-a5b72b584bb2"
 	if e = db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,state) VALUES(1,'Text','2001-01-01T00:00:00.0000000Z','importing'); INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,1,'primary','tag-files','missing',1,?,'text/plain','legacy_preserved','published'); UPDATE items SET state='ready',primary_asset_id=? WHERE id=1", asset, strings.Repeat("a", 64), asset)
+		_, e := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,state) VALUES(1,'Image','2001-01-01T00:00:00.0000000Z','importing'); INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,1,'primary','tag-files','missing',1,?,'image/png','upload','published'); UPDATE items SET state='ready',primary_asset_id=? WHERE id=1", asset, strings.Repeat("a", 64), asset)
 		return e
 	}); e != nil {
 		t.Fatal(e)

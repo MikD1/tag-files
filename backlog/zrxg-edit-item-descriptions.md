@@ -7,7 +7,7 @@ created: 2026-11-24
 
 ## Summary
 
-Items have a description field that only the legacy migration fills; it cannot be edited. Editing descriptions was deferred.
+Allow the owner to edit an item’s description.
 
 ## Decisions
 
@@ -25,10 +25,8 @@ Items have a description field that only the legacy migration fills; it cannot b
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - `app/internal/catalog/metadata.go` edits only tags and the collection.
-- The gallery and viewer are kept minimal (historical D-12), so decide where a description appears.
+- The gallery and viewer are kept minimal, so decide where a description appears.
 - Related: `eant` (Full-text search).
 
 ## Plan

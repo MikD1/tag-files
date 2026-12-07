@@ -29,7 +29,7 @@ Either give them a purpose or retire them.
 
 Found while validating the docs against the code during af-setup (2026-11-24).
 
-- Code that reads `needs_review`: `app/internal/organization/tags.go:46,95`, `saved_searches.go:48`, `app/internal/httpapi/dto.go:128` and `web/src/catalog/OrganizationPage.tsx`. It is also in the CHECK in `00001_library.sql` and the enum in `api/openapi.yaml`. It might be meant for future parser-version upgrades.
+- Code that reads `needs_review`: `app/internal/organization/tags.go:46,95`, `app/internal/organization/categories.go`, `app/internal/httpapi/dto.go:128` and `web/src/catalog/OrganizationPage.tsx`. It is also in the CHECK in `00001_library.sql` and the enum in `api/openapi.yaml`. It might be meant for future parser-version upgrades.
 - `search_generation`: `UPDATE` in `app/internal/store/queries/library.sql:8`; no reader in `app/`, `tools/` or `web/`.
 - Schema changes must be additive Goose migrations, and the API changes go into `api/openapi.yaml` first.
 - Docs: `docs/architecture/data-model.md`.

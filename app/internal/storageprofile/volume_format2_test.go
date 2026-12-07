@@ -11,7 +11,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/domain"
 )
 
-func legacyVolume(t *testing.T) (string, StorageState) {
+func format2Volume(t *testing.T) (string, StorageState) {
 	t.Helper()
 	root := t.TempDir()
 	p := prepare(t, root)
@@ -39,12 +39,12 @@ func readMarker(t *testing.T, root string) []byte {
 	return b
 }
 
-func TestLegacySharedVolumeRetainsPairAcrossRemounts(t *testing.T) {
-	root, old := legacyVolume(t)
+func TestFormat2SharedVolumeRetainsPairAcrossRemounts(t *testing.T) {
+	root, old := format2Volume(t)
 	before := readMarker(t, root)
 	here := volumeLocation{physical: digest([]byte("second boot")), binding: digest([]byte("share path")), shared: true}
 	if state, err := loadStateAt(root, here); err != nil || state != old || !bytes.Equal(before, readMarker(t, root)) {
-		t.Fatalf("read-only legacy check: %+v, %v", state, err)
+		t.Fatalf("read-only format 2 check: %+v, %v", state, err)
 	}
 	observe := func(string) (volumeLocation, error) { return here, nil }
 	p, err := prepareVolume(root, appCredentials(), os.Getuid(), os.Getgid(), observe)
@@ -84,7 +84,7 @@ func TestLegacySharedVolumeRetainsPairAcrossRemounts(t *testing.T) {
 	}
 }
 
-func TestLegacyVolumeRefusesUnprovenRootBeforeUpgrade(t *testing.T) {
+func TestFormat2VolumeRefusesUnprovenRootBeforeUpgrade(t *testing.T) {
 	for _, test := range []struct {
 		name, remove string
 	}{
@@ -102,7 +102,7 @@ func TestLegacyVolumeRefusesUnprovenRootBeforeUpgrade(t *testing.T) {
 		{"tampered config", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root, old := legacyVolume(t)
+			root, old := format2Volume(t)
 			switch test.name {
 			case "initialization":
 				old.Phase, old.LibraryID = "initializing", ""
@@ -149,7 +149,7 @@ func TestLegacyVolumeRefusesUnprovenRootBeforeUpgrade(t *testing.T) {
 	}
 }
 
-func TestHealthyLegacyVolumeUpgradesDuringInitialization(t *testing.T) {
+func TestHealthyFormat2VolumeUpgradesDuringInitialization(t *testing.T) {
 	root := t.TempDir()
 	p := prepare(t, root)
 	s := p.State
@@ -165,14 +165,14 @@ func TestHealthyLegacyVolumeUpgradesDuringInitialization(t *testing.T) {
 	}
 	p = prepare(t, root)
 	if p.State.VolumeID != s.VolumeID || p.State.ID != s.ID || p.State.Phase != "initializing" || p.State.FormatVersion != StorageFormatVersion {
-		t.Fatalf("healthy legacy initialization lost its identity: %+v", p.State)
+		t.Fatalf("healthy format 2 initialization lost its identity: %+v", p.State)
 	}
 }
 
 func TestSharedVolumeRefusesIncompletePairedDirectoryAtRecordedPath(t *testing.T) {
 	for _, missing := range []string{lockFilename, proofDirectory + "/format.json", "master/raft.dat", "1.idx", "short data file"} {
 		t.Run(missing, func(t *testing.T) {
-			root, state := legacyVolume(t)
+			root, state := format2Volume(t)
 			here := volumeLocation{physical: digest([]byte("new inode")), binding: digest([]byte("same share path")), shared: true}
 			state.FormatVersion, state.RootBinding = StorageFormatVersion, here.binding
 			if err := writeState(root, state); err != nil {
@@ -228,8 +228,8 @@ func TestPrepareRefusesReplacementOfLockedDirectory(t *testing.T) {
 	}
 }
 
-func TestLegacySharedVolumeRefusesNoncanonicalVolumeID(t *testing.T) {
-	root, state := legacyVolume(t)
+func TestFormat2SharedVolumeRefusesNoncanonicalVolumeID(t *testing.T) {
+	root, state := format2Volume(t)
 	state.VolumeID = strings.ToUpper(state.VolumeID)
 	if err := ValidateState(state); !errors.Is(err, ErrIncompatibleStorage) {
 		t.Fatalf("accepted a volume ID the pairing protocol would refuse: %v", err)

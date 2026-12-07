@@ -4,7 +4,7 @@ Tag Files is a local media library: a browser SPA, one Go application, and a
 private object store, run by Docker Compose on the owner's machine. SQLite holds
 metadata and durable work; SeaweedFS holds media bytes. The application serves
 the SPA, JSON API, uploads and media from one origin and runs background jobs
-and FFmpeg in the same process. Installation, backup and migration are separate
+and FFmpeg in the same process. Installation and cold backup run as separate
 command-line tools.
 
 ## Diagrams
@@ -23,7 +23,6 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 | Storage (`app/cmd/storage-run`) | Private S3 gateway in front of SeaweedFS; storage profile, identity and fencing | Go, SeaweedFS 4.53 `weed mini`, LevelDB2 |
 | Deployment tools (`scripts/` and Compose) | Fresh installation, stable-channel updates, optional pinned updates with a cold backup | Docker Compose, POSIX sh, Python for the pinned updater |
 | Cold backup tool (`tools/backup/`) | Backup, verify and restore of the stopped library pair | Go, Python host script |
-| Migration tool (`tools/migrate/`) | One-time offline migration from the legacy C#/Angular installation | Go, POSIX sh |
 
 ## Key concepts
 
@@ -39,8 +38,8 @@ storage over signed control and rejects a different reported stable release.
 backend. Browsers load media through `/media/{assetId}` application URLs, which
 support GET, HEAD, byte ranges and conditional requests.
 
-**Modular monolith.** Domain packages own catalog, organization (tags, saved
-searches, collections), search, navigation, command receipts, ingestion,
+**Modular monolith.** Domain packages own catalog, organization (tags, categories,
+collections), search, navigation, command receipts, ingestion,
 posters, cleanup and deletion rules; `mediaserve` and `capacity` own media
 delivery and admission. HTTP handlers adapt them to the API; `store` adapts
 SQLite and `objectstore`/`objectio` adapt S3. `application` coordinates startup,
@@ -87,8 +86,8 @@ handlers and TypeScript types. PATCH and DELETE use `If-Match` version checks;
 POST commands carry an `Idempotency-Key` with durable replayable results. Part
 uploads and media are raw handlers outside JSON binding.
 
-**Offline tools.** Migration and cold backup/restore live in `tools/`, outside
-the application API and UI. See [operations](../operations/README.md).
+**Cold backup.** The offline tool archives both stopped services and their
+deployment configuration. See [backup and restore](../operations/README.md#backups-and-restore).
 
 ## Contents
 

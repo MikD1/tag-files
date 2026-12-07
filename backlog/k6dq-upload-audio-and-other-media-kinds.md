@@ -7,7 +7,7 @@ created: 2026-11-24
 
 ## Summary
 
-New uploads accept only photos and video; other kinds come only from the legacy migration. Accepting audio or other kinds was named as a possible extension after the release.
+Uploads accept photos and video. Accepting audio or other kinds was named as a possible extension after the release.
 
 ## Decisions
 
@@ -25,11 +25,9 @@ New uploads accept only photos and video; other kinds come only from the legacy 
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - `app/internal/media/probe.go:229-231` rejects files without an image or video stream.
-- Needs normalization and poster rules and a viewer (see `wgz3` (Viewers for legacy audio and text items)).
-- The historical decision D-02 chose photo and video only. Record a new decision if this changes.
+- Needs normalization and poster rules and a viewer (see `wgz3` (Viewers for audio and text items)).
+- Document any new upload types and their processing rules.
 - Docs: `docs/architecture/media-pipeline.md` and `docs/product/README.md`.
 
 ## Plan

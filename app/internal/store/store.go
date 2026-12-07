@@ -1,5 +1,5 @@
 // Package store owns the single application writer, bounded readers, on-disk
-// ownership lock and embedded history of the new library format.
+// ownership lock and embedded schema history of the library.
 package store
 
 import (
@@ -20,14 +20,14 @@ import (
 )
 
 const (
-	SchemaVersion     = 7
+	SchemaVersion     = 9
 	FormatVersion     = 1
 	ReaderConnections = 4
 )
 
 var (
 	ErrLibraryInUse        = errors.New("library is already owned by another process")
-	ErrIncompatibleLibrary = errors.New("incompatible library schema or format; use an external migration or matching application version")
+	ErrIncompatibleLibrary = errors.New("incompatible library schema or format")
 )
 
 //go:embed migrations/*.sql

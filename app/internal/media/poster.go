@@ -68,7 +68,7 @@ func (p *Processor) PreparePoster(ctx context.Context, input, output string) (pr
 	w, h := posterShape(info)
 	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-y", "-xerror", "-filter_threads", "1", "-filter_complex_threads", "1", "-err_detect", "explode"}, p.inputArgs()...)
 	if info.Kind == domain.Video && info.DurationTicks != nil && *info.DurationTicks > 0 {
-		// Integer 100ns ticks avoid overflow/loss of precision in legacy times.
+		// Seek one tenth of the way into the video using integer 100 ns ticks.
 		ticks := *info.DurationTicks / 10
 		args = append(args, "-ss", fmt.Sprintf("%d.%07d", ticks/10000000, ticks%10000000))
 	}

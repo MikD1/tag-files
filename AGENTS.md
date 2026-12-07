@@ -13,7 +13,7 @@ and [development](docs/operations/development.md) the build and check commands.
   media processing, and background workers.
 - `web/`: React/TypeScript UI, upload coordinator, API client, and browser tests.
 - `api/openapi.yaml`: HTTP contract; generated Go and TypeScript types.
-- `tools/migrate/`, `tools/backup/`: separate offline data tools.
+- `tools/backup/`: cold backup, verification and restore.
 - `tools/codegen/`: pinned Go/TypeScript generators.
 - `compose.yml`: deployment template used by installation and runtime checks.
   The default installer and release asset render its two image lines with public stable tags.
@@ -42,7 +42,7 @@ and [development](docs/operations/development.md) the build and check commands.
   storage credentials stay in the backend.
 - Preserve integer IDs, duplicate/case-sensitive Unicode tag names, and nullable
   integer 100 ns durations. Make data merges and removals explicit.
-- Implement backup and migration as external command-line tools.
+- Keep cold backup and restore in the external command-line tool.
 - Treat a deployment's SQLite and storage directories as one paired library. Run
   tests against disposable libraries and scope cleanup to their Docker resources.
 

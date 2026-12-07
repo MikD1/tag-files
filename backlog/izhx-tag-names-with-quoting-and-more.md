@@ -25,9 +25,7 @@ Tag names allow only letters, digits and hyphens, and the search language has no
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
-- Parser: `app/internal/search/parser.go:53-78`. Needs a parser version bump, and saved searches store `parser_version`, so plan how existing categories upgrade.
+- Parser: `app/internal/search/parser.go:53-78`. Needs a parser version bump, and categories store `parser_version`, so plan how existing categories upgrade.
 - Docs: `docs/product/search.md`.
 
 ## Plan

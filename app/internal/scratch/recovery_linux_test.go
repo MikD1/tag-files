@@ -345,11 +345,11 @@ func TestCrashLockSurvivesApplicationAndDirectProducer(t *testing.T) {
 func TestReclaimKeepsUnprovenCachesAndRefusesLiveAttempts(t *testing.T) {
 	root := t.TempDir()
 	old := abandonedAttempt(t, root)
-	legacy := filepath.Join(root, "unproven", "source.cache")
-	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+	unownedCache := filepath.Join(root, "unproven", "source.cache")
+	if err := os.MkdirAll(filepath.Dir(unownedCache), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(legacy, []byte("unknown producer"), 0600); err != nil {
+	if err := os.WriteFile(unownedCache, []byte("unknown producer"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	m, err := Open(Config{Root: root, MaxBytes: 100000})
@@ -376,7 +376,7 @@ func TestReclaimKeepsUnprovenCachesAndRefusesLiveAttempts(t *testing.T) {
 	if n, err := m.Reclaim(); err != nil || n != 1 {
 		t.Fatalf("reclaim: %d %v", n, err)
 	}
-	if got, err := os.ReadFile(legacy); err != nil || string(got) != "unknown producer" {
+	if got, err := os.ReadFile(unownedCache); err != nil || string(got) != "unknown producer" {
 		t.Fatal("unproven cache removed")
 	}
 	if _, err := live.Context(context.Background()); !errors.Is(err, os.ErrClosed) {

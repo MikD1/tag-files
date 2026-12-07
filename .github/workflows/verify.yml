@@ -38,7 +38,6 @@ jobs:
           cache-dependency-path: |
             app/go.sum
             tools/codegen/go.sum
-            tools/migrate/go.sum
             tools/backup/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -53,7 +52,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg=7:8.0.1-3ubuntu2
           cd web
           npx playwright install --with-deps chromium webkit
-      - name: Generated contracts, Go race suites, offline tools and web
+      - name: Generated contracts, Go race suites, cold backups and web
         run: scripts/check
       - name: Pinned FFmpeg media/process/scratch image
         run: scripts/check-media-image
@@ -67,18 +66,12 @@ jobs:
         env:
           TAG_FILES_SKIP_IMAGE_BUILD: '1'
         run: scripts/check-app-image
-      - name: Offline migration with real versioned S3
-        run: |
-          cd tools/migrate
-          TAG_FILES_MIGRATE_INTEGRATION=1 TAG_FILES_MIGRATE_STORAGE_IMAGE=tag-files-storage:local-check go test -race ./... -count=1 -timeout=5m
       - name: Complete external cold backup and fresh-volume recovery
         run: tools/backup/check-drill
       - name: Versioned install/update with required cold backup
         run: TAG_FILES_DEPLOYMENT_INTEGRATION=1 python3 -m unittest discover -s scripts -p test_install_update.py -v
       - name: Docker-only setup with host data, container recreation and native restore
         run: TAG_FILES_DEPLOYMENT_INTEGRATION=1 python3 -m unittest discover -s scripts -p test_host_data.py -v
-      - name: Docker-only migration from the stopped legacy library, with resume, on disposable libraries
-        run: TAG_FILES_MIGRATION_INTEGRATION=1 python3 -m unittest discover -s scripts -p test_migrate.py -v
       - name: Seal identities only after every verification gate passes
         run: scripts/release-images seal --version "$TAG_FILES_VERSION" --arch "$TARGET_ARCH" --directory "$RUNNER_TEMP/verified-images"
       - name: Hand off these exact tested images to publication

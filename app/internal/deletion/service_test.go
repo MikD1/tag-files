@@ -197,7 +197,7 @@ func TestUnknownPrimaryPutKeepsTombstoneUntilWriterQuiesces(t *testing.T) {
 		if _, err := tx.Exec("UPDATE assets SET job_id=?,lease_generation=1 WHERE id=?", domain.NewUUID(), asset); err != nil {
 			return err
 		}
-		_, err := dbgen.New(tx).CreateObjectWriteIntent(ctx, dbgen.CreateObjectWriteIntentParams{ID: domain.NewUUID(), OwnerID: domain.NewUUID(), TargetKind: "asset", TargetID: asset, Generation: 1, Operation: "put_object", ObjectKey: key, StorageEpoch: epoch1, PayloadJson: `{"size":7,"sha256":"` + strings.Repeat("a", 64) + `","contentType":"audio/flac"}`, CreatedAtUtc: store.Timestamp(now)})
+		_, err := dbgen.New(tx).CreateObjectWriteIntent(ctx, dbgen.CreateObjectWriteIntentParams{ID: domain.NewUUID(), OwnerID: domain.NewUUID(), TargetKind: "asset", TargetID: asset, Generation: 1, Operation: "put_object", ObjectKey: key, StorageEpoch: epoch1, PayloadJson: `{"size":7,"sha256":"` + strings.Repeat("a", 64) + `","contentType":"image/png"}`, CreatedAtUtc: store.Timestamp(now)})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestFutureJournalPagePreventsAnyDelete(t *testing.T) {
 			if i == 101 {
 				version = 2
 			}
-			if _, err := tx.Exec("INSERT INTO object_write_intents(id,owner_id,target_kind,target_id,generation,operation,object_key,storage_epoch,payload_version,payload_json,state,created_at_utc) VALUES(?,?,'asset',?,1,'put_object',?,?,?,?,'uncertain',?)", fmt.Sprintf("%08x-0000-4000-8000-%012x", i, i), domain.NewUUID(), asset, key, epoch1, version, `{"size":7,"sha256":"`+strings.Repeat("a", 64)+`","contentType":"audio/flac"}`, store.Timestamp(now)); err != nil {
+			if _, err := tx.Exec("INSERT INTO object_write_intents(id,owner_id,target_kind,target_id,generation,operation,object_key,storage_epoch,payload_version,payload_json,state,created_at_utc) VALUES(?,?,'asset',?,1,'put_object',?,?,?,?,'uncertain',?)", fmt.Sprintf("%08x-0000-4000-8000-%012x", i, i), domain.NewUUID(), asset, key, epoch1, version, `{"size":7,"sha256":"`+strings.Repeat("a", 64)+`","contentType":"image/png"}`, store.Timestamp(now)); err != nil {
 				return err
 			}
 		}

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
-IMAGES = ('app', 'storage', 'migrate')
+IMAGES = ('app', 'storage')
 ARCHES = ('amd64', 'arm64')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
 VERSION = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\Z')
@@ -107,30 +107,23 @@ def installer_assets(directory, version, repository):
     repository = repository.lower()
     require(re.fullmatch(r'[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*', repository) is not None,
             'invalid GitHub repository')
-    files = {}
-    for name in ('setup.sh', 'migrate.sh'):
-        script = (ROOT / 'scripts' / name).read_text()
-        for placeholder, value in [('@TAG_FILES_VERSION@', version), ('@TAG_FILES_REPOSITORY@', repository)]:
-            require(script.count(placeholder) == 1, f'{name} release placeholder mismatch')
-            script = script.replace(placeholder, value)
-        require('@TAG_FILES_' not in script, f'unstamped {name} placeholder')
-        files[name] = script.encode()
+    script = (ROOT / 'scripts/setup.sh').read_text()
+    for placeholder, value in [('@TAG_FILES_VERSION@', version), ('@TAG_FILES_REPOSITORY@', repository)]:
+        require(script.count(placeholder) == 1, 'setup.sh release placeholder mismatch')
+        script = script.replace(placeholder, value)
+    require('@TAG_FILES_' not in script, 'unstamped setup.sh placeholder')
     compose = (ROOT / 'compose.yml').read_bytes()
-    for service in ('app', 'storage'):
+    for service in IMAGES:
         field = rb'(?m)^    image: \$\{TAG_FILES_' + service.upper().encode() + rb'_IMAGE:\?[^}\r\n]+\}$'
         image = f'    image: ghcr.io/{repository}-{service}:stable'.encode()
         compose, count = re.subn(field, image, compose)
         require(count == 1, f'expected one {service} image in the Compose template')
-    files['compose.yml'] = compose
-    files['migration.env'] = (ROOT / 'scripts/migration.env').read_bytes()
     directory.mkdir(parents=True, exist_ok=False)
-    for name, data in files.items():
-        (directory / name).write_bytes(data)
-        if name.endswith('.sh'):
-            (directory / name).chmod(0o755)
+    (directory / 'setup.sh').write_bytes(script.encode())
+    (directory / 'setup.sh').chmod(0o755)
+    (directory / 'compose.yml').write_bytes(compose)
     (directory / 'SHA256SUMS').write_text(''.join(
-        f'{file_sha(directory / name)}  {name}\n'
-        for name in ('setup.sh', 'compose.yml', 'migrate.sh', 'migration.env')))
+        f'{file_sha(directory / name)}  {name}\n' for name in ('setup.sh', 'compose.yml')))
 
 
 def local_ref(name, arch):
@@ -291,8 +284,7 @@ def verify_exported_image(entry, image_id, arch, version, directory):
 
 
 def check_alias(name):
-    return {'app': 'tag-files-app:local', 'storage': 'tag-files-storage:local-check',
-            'migrate': 'tag-files-migrate:local'}[name]
+    return {'app': 'tag-files-app:local', 'storage': 'tag-files-storage:local-check'}[name]
 
 
 def seal_bundle(directory, version, arch, commit, run_id, attempt):
@@ -321,27 +313,13 @@ def build(directory, version, arch, commit, run_id, attempt):
                    '--label', 'org.opencontainers.image.version=' + version,
                    '--label', 'org.opencontainers.image.revision=' + commit,
                    '--output', f'type=docker,dest={directory / (name + ".tar")}',
-                   '-t', local_ref(name, arch), '-f',
-                   'tools/migrate/Dockerfile' if name == 'migrate' else f'deploy/{name}/Dockerfile']
+                   '-t', local_ref(name, arch), '-f', f'deploy/{name}/Dockerfile']
         if name == 'app':
             command += ['--target', 'app']
-        if name == 'migrate':
-            # The native Docker builder sees the exact local application loaded
-            # above. A container builder may resolve the same tag from a registry.
-            require(re.search(r'^Driver:\s+docker\s*$', capture(['docker', 'buildx', 'inspect', 'default']), re.MULTILINE),
-                    'migration build requires the native Docker builder')
-            verify_loaded(images['app'], local_ref('app', arch), arch, version, same_engine=True)
-            command += ['--builder', 'default', '--build-arg', 'APP_IMAGE=' + local_ref('app', arch)]
         execute(command + ['.'])
-        if name == 'migrate':
-            verify_loaded(images['app'], local_ref('app', arch), arch, version, same_engine=True)
         path = directory / f'{name}.tar'
         entry = {'archiveSHA256': file_sha(path),
                  'identity': archive_identity(path, local_ref(name, arch), arch, version, commit)}
-        if name == 'migrate':
-            base = images['app']['identity']['diffIDs']
-            require(entry['identity']['diffIDs'][:len(base)] == base,
-                    'migration image differs from tested application base')
         execute(['docker', 'image', 'load', '--input', str(path)])
         entry['testedImageID'] = verify_loaded(entry, local_ref(name, arch), arch, version)
         images[name] = entry
@@ -421,7 +399,7 @@ def promote(directory, version, prerelease, repository, commit, run_id, attempt)
             # Canonical indexes for the complete release now exist. A serialized
             # publish job compares both runtime tags so a backport or a retry
             # cannot move an already promoted installation to an older version.
-            refs = {name: f'ghcr.io/{repository}-{name}:stable' for name in ('app', 'storage')}
+            refs = {name: f'ghcr.io/{repository}-{name}:stable' for name in IMAGES}
             current = {registry_stable_version(ref) for ref in refs.values()}
             if stable_version_number(version) >= max(current):
                 for name, ref in refs.items():

@@ -16,23 +16,23 @@ FROM tags t LEFT JOIN item_tags it ON t.id=it.tag_id
 LEFT JOIN items i ON i.id=it.item_id AND i.state<>'deleting'
 GROUP BY t.name COLLATE BINARY ORDER BY usage_count DESC,t.name COLLATE BINARY;
 
--- name: ListSavedSearches :many
-SELECT * FROM saved_searches ORDER BY name COLLATE BINARY,id;
+-- name: ListCategories :many
+SELECT * FROM categories ORDER BY name COLLATE BINARY,id;
 
--- name: GetSavedSearch :one
-SELECT * FROM saved_searches WHERE id=?;
+-- name: GetCategory :one
+SELECT * FROM categories WHERE id=?;
 
--- name: CreateSavedSearch :one
-INSERT INTO saved_searches(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
+-- name: CreateCategory :one
+INSERT INTO categories(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
 VALUES(?,?,?,?,?,?) RETURNING *;
 
--- name: UpdateSavedSearch :one
-UPDATE saved_searches SET name=?,query_text=?,query_ast_json=?,parser_version=?,
+-- name: UpdateCategory :one
+UPDATE categories SET name=?,query_text=?,query_ast_json=?,parser_version=?,
     media_kind=?,validation_state=?,version=version+1
 WHERE id=? AND version=? RETURNING *;
 
--- name: DeleteSavedSearch :execrows
-DELETE FROM saved_searches WHERE id=? AND version=?;
+-- name: DeleteCategory :execrows
+DELETE FROM categories WHERE id=? AND version=?;
 
 -- name: ListCollections :many
 SELECT c.*,COUNT(i.id) AS item_count,

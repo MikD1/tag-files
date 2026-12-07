@@ -19,11 +19,11 @@ func deletionFixture(t *testing.T, h *harness) int64 {
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Text','2001-01-01T00:00:00.0000000Z','importing') RETURNING id").Scan(&id); err != nil {
+		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Image','2001-01-01T00:00:00.0000000Z','importing') RETURNING id").Scan(&id); err != nil {
 			return err
 		}
 		asset := domain.NewUUID()
-		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,0,?,'text/plain','legacy','published')", asset, id, "primary/"+meta.LibraryID+"/"+asset+"/media.txt", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"); err != nil {
+		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,0,?,'image/png','upload','published')", asset, id, "primary/"+meta.LibraryID+"/"+asset+"/media.png", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"); err != nil {
 			return err
 		}
 		return q.MarkItemReady(ctx, dbgen.MarkItemReadyParams{ID: id, PrimaryAssetID: sql.NullString{String: asset, Valid: true}})

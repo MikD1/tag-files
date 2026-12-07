@@ -25,9 +25,7 @@ The app listens on the host's loopback only and has no accounts. Access from pho
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
-- `compose.yml:8`. The historical decision D-01 was one user on the same machine. Security review required.
+- `compose.yml:8`. The app serves one user on the same machine. Security review required.
 
 ## Plan
 

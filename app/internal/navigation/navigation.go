@@ -29,15 +29,15 @@ type Input struct {
 	OrderedIDs *[]int64
 }
 type Origin struct {
-	Route              string            `json:"route"`
-	Query              *string           `json:"q,omitempty"`
-	Kind               *domain.MediaKind `json:"kind,omitempty"`
-	SavedSearchID      *int64            `json:"savedSearchId,omitempty"`
-	SavedSearchVersion *int64            `json:"savedSearchVersion,omitempty"`
-	QueryAST           *search.Expr      `json:"queryAst,omitempty"`
-	CollectionID       *int64            `json:"collectionId,omitempty"`
-	Sort               catalog.Sort      `json:"sort"`
-	Seed               string            `json:"seed,omitempty"`
+	Route           string            `json:"route"`
+	Query           *string           `json:"q,omitempty"`
+	Kind            *domain.MediaKind `json:"kind,omitempty"`
+	CategoryID      *int64            `json:"categoryId,omitempty"`
+	CategoryVersion *int64            `json:"categoryVersion,omitempty"`
+	QueryAST        *search.Expr      `json:"queryAst,omitempty"`
+	CollectionID    *int64            `json:"collectionId,omitempty"`
+	Sort            catalog.Sort      `json:"sort"`
+	Seed            string            `json:"seed,omitempty"`
 }
 type Created struct {
 	ID        string
@@ -62,11 +62,11 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 		opts.Sort = catalog.UploadedDesc
 	}
 	f := opts.Filter
-	origin := Origin{Route: in.Origin, Query: f.Query, Kind: f.Kind, SavedSearchID: f.SavedSearchID, CollectionID: f.CollectionID, Sort: opts.Sort, Seed: opts.Seed}
+	origin := Origin{Route: in.Origin, Query: f.Query, Kind: f.Kind, CategoryID: f.CategoryID, CollectionID: f.CollectionID, Sort: opts.Sort, Seed: opts.Seed}
 	q := dbgen.New(tx)
 	var ids []int64
 	if in.OrderedIDs != nil {
-		if f.Query != nil || f.Kind != nil || f.SavedSearchID != nil || f.CollectionID != nil || opts.Seed != "" || opts.Sort != catalog.UploadedDesc {
+		if f.Query != nil || f.Kind != nil || f.CategoryID != nil || f.CollectionID != nil || opts.Seed != "" || opts.Sort != catalog.UploadedDesc {
 			return Created{}, domain.Invalid("orderedIds", "Choose an explicit order or search source")
 		}
 		ids = append([]int64{}, (*in.OrderedIDs)...)
@@ -95,13 +95,13 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 		if err != nil {
 			return Created{}, err
 		}
-		if f.SavedSearchID != nil {
-			saved, err := q.GetSavedSearch(ctx, *f.SavedSearchID)
+		if f.CategoryID != nil {
+			category, err := q.GetCategory(ctx, *f.CategoryID)
 			if err != nil {
 				return Created{}, err
 			}
-			origin.SavedSearchVersion = &saved.Version
-			origin.QueryAST, err = organization.SavedAST(saved)
+			origin.CategoryVersion = &category.Version
+			origin.QueryAST, err = organization.CategoryAST(category)
 			if err != nil {
 				return Created{}, err
 			}

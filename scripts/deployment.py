@@ -230,7 +230,7 @@ def _install_locked(args, root):
         os.rename(stage, root)
         sync_dir(root.parent)
     except Exception:
-        # Preserve an incomplete stage for diagnosis; it contains no old data.
+        # Preserve an incomplete installation stage for diagnosis.
         raise
     if args.start:
         try:
@@ -356,7 +356,7 @@ def _update_locked(args, root):
             try: stop_services(root)
             except Exception as stop_error: record["stopError"] = str(stop_error)
         save_json(op / "operation.json", record)
-        # An app may already have migrated or written. Never restart old images
+        # The app may already have updated the database. Never restart prior images
         # or rewrite .env as an implicit schema downgrade after a failed startup.
         raise
     return {"directory": str(root), "version": args.version, "state": "running", "receipt": str(op / "operation.json"),

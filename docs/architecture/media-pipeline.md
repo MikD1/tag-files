@@ -4,9 +4,7 @@ The server fixes a 20 GiB file limit, 32 MiB parts and at most two parallel file
 transfers, and sends them to the browser when uploads are created. A batch holds
 1–500 files. The browser uploads at most two files at a time and sends each
 file's parts in order; a Web Worker hashes files and parts. FFprobe inspects the
-actual bytes, never the browser's MIME type, to choose the processing path. Only
-images and video can be uploaded; `Unknown`, `Text` and `Audio` items come only
-from the legacy migration.
+actual bytes, never the browser's MIME type, to choose the processing path. Uploads accept images and video.
 
 ```mermaid
 flowchart TD

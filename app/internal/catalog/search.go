@@ -36,10 +36,10 @@ var sortSQL = map[Sort]string{
 }
 
 type Filter struct {
-	Query         *string
-	Kind          *domain.MediaKind
-	SavedSearchID *int64
-	CollectionID  *int64
+	Query        *string
+	Kind         *domain.MediaKind
+	CategoryID   *int64
+	CollectionID *int64
 }
 type ListOptions struct {
 	Filter         Filter
@@ -82,23 +82,23 @@ func predicate(ctx context.Context, q *dbgen.Queries, f Filter) (string, []any, 
 	var ast *search.Expr
 	var err error
 	kind := f.Kind
-	if f.SavedSearchID != nil {
+	if f.CategoryID != nil {
 		if f.Query != nil || f.Kind != nil {
-			return "", nil, domain.Invalid("savedSearchId", "Choose a saved search or query and kind")
+			return "", nil, domain.Invalid("categoryId", "Choose a category or query and kind")
 		}
-		if err := domain.ValidateID(*f.SavedSearchID); err != nil {
+		if err := domain.ValidateID(*f.CategoryID); err != nil {
 			return "", nil, err
 		}
-		saved, err := q.GetSavedSearch(ctx, *f.SavedSearchID)
+		category, err := q.GetCategory(ctx, *f.CategoryID)
 		if err != nil {
 			return "", nil, notFound(err)
 		}
-		ast, err = organization.SavedAST(saved)
+		ast, err = organization.CategoryAST(category)
 		if err != nil {
 			return "", nil, err
 		}
-		if saved.MediaKind.Valid {
-			k := domain.MediaKind(saved.MediaKind.String)
+		if category.MediaKind.Valid {
+			k := domain.MediaKind(category.MediaKind.String)
 			kind = &k
 		}
 	} else {
@@ -244,7 +244,7 @@ func orderRandom(ids []int64, seed string) {
 	})
 }
 
-// Snapshot uses the caller's transaction so query binding, saved-search version
+// Snapshot uses the caller's transaction so query binding, category version
 // and order can be captured together. It rejects oversized contexts explicitly
 // and never presents a truncated context as the complete search result.
 func Snapshot(ctx context.Context, tx *sql.Tx, options ListOptions, limit int) ([]int64, string, error) {

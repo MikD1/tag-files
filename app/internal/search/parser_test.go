@@ -95,7 +95,7 @@ func TestBoundedGrammar(t *testing.T) {
 	}
 }
 
-func TestTagNameKeepsDotNetCharacterAndLengthRules(t *testing.T) {
+func TestTagNameCharacterSetAndLength(t *testing.T) {
 	for _, s := range []string{"cat", "Cat", "кошки-猫", "é", "-", strings.Repeat("a", 50), "١"} {
 		if err := ValidateTagName(s); err != nil {
 			t.Fatalf("valid tag %q: %v", s, err)

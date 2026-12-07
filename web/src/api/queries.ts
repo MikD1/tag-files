@@ -6,5 +6,5 @@ export const itemsQuery=(state:LibraryState)=>queryOptions({queryKey:['items',ap
 export const itemQuery=(id:number)=>queryOptions({queryKey:['item',id],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/items/{id}',{params:{path:{id}},signal}))});
 export const tagsQuery=queryOptions({queryKey:['tags'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/tags',{signal}))});
 export const collectionsQuery=queryOptions({queryKey:['collections'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/collections',{signal}))});
-export const categoriesQuery=queryOptions({queryKey:['categories'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/saved-searches',{signal}))});
+export const categoriesQuery=queryOptions({queryKey:['categories'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/categories',{signal}))});
 export async function invalidateLibrary(){await Promise.all(['items','item','collections','tags','categories','tag-statistics'].map(key=>queryClient.invalidateQueries({queryKey:[key]})));}

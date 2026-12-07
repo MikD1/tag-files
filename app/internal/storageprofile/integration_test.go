@@ -88,18 +88,18 @@ func TestStoragePreflightInsidePinnedContainer(t *testing.T) {
 	}
 	check(true)
 	f.PublicAccessBlock(false)
-	if _, err := api.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String("tag-files"), Key: aws.String("legacy-public"), Body: strings.NewReader("private"), ACL: types.ObjectCannedACLPublicRead}); err != nil {
+	if _, err := api.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String("tag-files"), Key: aws.String("public-acl"), Body: strings.NewReader("private"), ACL: types.ObjectCannedACLPublicRead}); err != nil {
 		t.Fatal(err)
 	}
 	publicGET := func(expected int) {
 		t.Helper()
-		res, err := http.Get(f.Endpoint + "/tag-files/legacy-public")
+		res, err := http.Get(f.Endpoint + "/tag-files/public-acl")
 		if err != nil {
 			t.Fatal(err)
 		}
 		res.Body.Close()
 		if res.StatusCode != expected {
-			t.Fatalf("legacy public ACL GET=%d want %d", res.StatusCode, expected)
+			t.Fatalf("public ACL GET=%d want %d", res.StatusCode, expected)
 		}
 	}
 	publicGET(200)

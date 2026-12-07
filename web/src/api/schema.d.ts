@@ -186,23 +186,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/saved-searches": {
+    "/api/v1/categories": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listSavedSearches"];
+        get: operations["listCategories"];
         put?: never;
-        post: operations["createSavedSearch"];
+        post: operations["createCategory"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/saved-searches/{id}": {
+    "/api/v1/categories/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -211,13 +211,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        get: operations["getSavedSearch"];
+        get: operations["getCategory"];
         put?: never;
         post?: never;
-        delete: operations["deleteSavedSearch"];
+        delete: operations["deleteCategory"];
         options?: never;
         head?: never;
-        patch: operations["patchSavedSearch"];
+        patch: operations["patchCategory"];
         trace?: never;
     };
     "/api/v1/collections": {
@@ -606,11 +606,10 @@ export interface components {
             currentName: string;
             sourceName?: string;
         };
-        SavedSearch: {
+        Category: {
             id: components["schemas"]["EntityId"];
             name: string;
             queryText: string;
-            legacySourceText?: string;
             queryAst: components["schemas"]["QueryAST"];
             displayTerms: components["schemas"]["DisplayTerm"][];
             parserVersion: number;
@@ -620,13 +619,13 @@ export interface components {
             mediaKind: "Unknown" | "Text" | "Image" | "Video" | "Audio" | null;
             version: components["schemas"]["Version"];
         };
-        NewSavedSearch: {
+        NewCategory: {
             name: string;
             queryText: string;
             /** @enum {string|null} */
             mediaKind?: "Unknown" | "Text" | "Image" | "Video" | "Audio" | null;
         };
-        SavedSearchPatch: {
+        CategoryPatch: {
             name?: string;
             queryText?: string;
             /** @enum {string|null} */
@@ -640,9 +639,9 @@ export interface components {
             operationId: components["schemas"]["UUID"];
             resource: components["schemas"]["Collection"];
         };
-        SavedSearchCommand: {
+        CategoryCommand: {
             operationId: components["schemas"]["UUID"];
-            resource: components["schemas"]["SavedSearch"];
+            resource: components["schemas"]["Category"];
         };
         BulkCommand: {
             operationId: components["schemas"]["UUID"];
@@ -653,7 +652,7 @@ export interface components {
             origin: string;
             q?: string;
             kind?: components["schemas"]["MediaKind"];
-            savedSearchId?: components["schemas"]["EntityId"];
+            categoryId?: components["schemas"]["EntityId"];
             collectionId?: components["schemas"]["EntityId"];
             sort?: components["schemas"]["Sort"];
             seed?: string;
@@ -670,8 +669,8 @@ export interface components {
             route: string;
             q?: string;
             kind?: components["schemas"]["MediaKind"];
-            savedSearchId?: components["schemas"]["EntityId"];
-            savedSearchVersion?: components["schemas"]["Version"];
+            categoryId?: components["schemas"]["EntityId"];
+            categoryVersion?: components["schemas"]["Version"];
             queryAst?: components["schemas"]["QueryAST"];
             collectionId?: components["schemas"]["EntityId"];
             sort: components["schemas"]["Sort"];
@@ -832,7 +831,7 @@ export interface components {
         IfMatch: string;
         Query: string;
         Kind: components["schemas"]["MediaKind"];
-        SavedSearchId: components["schemas"]["EntityId"];
+        CategoryId: components["schemas"]["EntityId"];
         CollectionId: components["schemas"]["EntityId"];
         Sort: components["schemas"]["Sort"];
         Page: number;
@@ -859,7 +858,7 @@ export interface operations {
             query?: {
                 q?: components["parameters"]["Query"];
                 kind?: components["parameters"]["Kind"];
-                savedSearchId?: components["parameters"]["SavedSearchId"];
+                categoryId?: components["parameters"]["CategoryId"];
                 collectionId?: components["parameters"]["CollectionId"];
                 sort?: components["parameters"]["Sort"];
                 page?: components["parameters"]["Page"];
@@ -1205,7 +1204,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listSavedSearches: {
+    listCategories: {
         parameters: {
             query?: never;
             header?: never;
@@ -1214,19 +1213,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Complete saved-search directory */
+            /** @description Complete category directory */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSearch"][];
+                    "application/json": components["schemas"]["Category"][];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    createSavedSearch: {
+    createCategory: {
         parameters: {
             query?: never;
             header: {
@@ -1237,24 +1236,24 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewSavedSearch"];
+                "application/json": components["schemas"]["NewCategory"];
             };
         };
         responses: {
-            /** @description Created bound query */
+            /** @description Created category */
             201: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSearchCommand"];
+                    "application/json": components["schemas"]["CategoryCommand"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    getSavedSearch: {
+    getCategory: {
         parameters: {
             query?: never;
             header?: never;
@@ -1265,20 +1264,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bound query */
+            /** @description Category */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSearch"];
+                    "application/json": components["schemas"]["Category"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    deleteSavedSearch: {
+    deleteCategory: {
         parameters: {
             query?: never;
             header: {
@@ -1301,7 +1300,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    patchSavedSearch: {
+    patchCategory: {
         parameters: {
             query?: never;
             header: {
@@ -1314,7 +1313,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SavedSearchPatch"];
+                "application/json": components["schemas"]["CategoryPatch"];
             };
         };
         responses: {
@@ -1325,7 +1324,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSearch"];
+                    "application/json": components["schemas"]["Category"];
                 };
             };
             default: components["responses"]["Problem"];

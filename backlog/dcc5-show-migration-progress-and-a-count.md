@@ -129,7 +129,7 @@ Rows:
 - item–tag links;
 - collections;
 - items in collections;
-- categories (saved searches);
+- categories;
 - primary media files;
 - posters;
 - media bytes.

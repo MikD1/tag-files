@@ -31,8 +31,8 @@ func TestNavigationPreservesURLForMaximumUnicodeQuery(t *testing.T) {
 	if err := s.Reader().QueryRowContext(ctx, "SELECT origin_json FROM navigation_contexts WHERE id=?", created.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	var saved Origin
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil || saved.Route != origin {
+	var storedOrigin Origin
+	if err := json.Unmarshal([]byte(raw), &storedOrigin); err != nil || storedOrigin.Route != origin {
 		t.Fatalf("origin lost: %v", err)
 	}
 }
@@ -79,18 +79,18 @@ func create(t *testing.T, s *store.Store, in Input, now time.Time) Created {
 	return created
 }
 
-func TestDurableSnapshotSkipsDeletedAndPreservesSavedSearchVersion(t *testing.T) {
+func TestDurableSnapshotSkipsDeletedAndPreservesCategoryVersion(t *testing.T) {
 	s, dir := fixture(t)
 	now := time.Now().UTC()
-	var saved dbgen.SavedSearch
+	var category dbgen.Category
 	if err := s.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		saved, err = organization.CreateSavedSearch(ctx, tx, organization.NewSavedSearch{Name: "Cats", QueryText: "cat"})
+		category, err = organization.CreateCategory(ctx, tx, organization.NewCategory{Name: "Cats", QueryText: "cat"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	created := create(t, s, Input{Origin: "/library?savedSearchId=1&page=2&sort=UploadedDesc", Options: catalog.ListOptions{Filter: catalog.Filter{SavedSearchID: &saved.ID}}}, now)
+	created := create(t, s, Input{Origin: "/library?categoryId=1&page=2&sort=UploadedDesc", Options: catalog.ListOptions{Filter: catalog.Filter{CategoryID: &category.ID}}}, now)
 	if err := s.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE items SET state='deleting' WHERE id=4`); err != nil {
 			return err
@@ -117,10 +117,10 @@ func TestDurableSnapshotSkipsDeletedAndPreservesSavedSearchVersion(t *testing.T)
 	if neighbors.PreviousID == nil || *neighbors.PreviousID != 5 || neighbors.NextID == nil || *neighbors.NextID != 2 || neighbors.Position == nil || *neighbors.Position != 2 || neighbors.Total != 4 {
 		t.Fatalf("neighbors %+v", neighbors)
 	}
-	if neighbors.Origin.SavedSearchVersion == nil || *neighbors.Origin.SavedSearchVersion != 1 || neighbors.Origin.QueryAST == nil || !reflect.DeepEqual(neighbors.Origin.QueryAST.Term.IDs, []int64{1}) {
+	if neighbors.Origin.CategoryVersion == nil || *neighbors.Origin.CategoryVersion != 1 || neighbors.Origin.QueryAST == nil || !reflect.DeepEqual(neighbors.Origin.QueryAST.Term.IDs, []int64{1}) {
 		t.Fatalf("source changed %+v", neighbors.Origin)
 	}
-	if neighbors.Origin.Route != "/library?savedSearchId=1&page=2&sort=UploadedDesc" {
+	if neighbors.Origin.Route != "/library?categoryId=1&page=2&sort=UploadedDesc" {
 		t.Fatal(neighbors.Origin.Route)
 	}
 	expired, err := Get(ctx, s.Reader(), created.ID, 3, now.Add(24*time.Hour))

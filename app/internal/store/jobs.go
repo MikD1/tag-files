@@ -13,8 +13,7 @@ import (
 
 var ErrLeaseLost = errors.New("job lease is expired or belongs to another worker generation")
 
-// Timestamp fixes UTC precision at .NET ticks (100 ns) for chronological TEXT
-// comparison. Never use time.Duration to store a historical duration_ticks.
+// Timestamp records UTC in fixed-width 100 ns units for chronological TEXT comparison.
 func Timestamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.0000000Z") }
 
 func nullableTimestamp(t time.Time) sql.NullString {

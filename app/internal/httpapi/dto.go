@@ -108,19 +108,16 @@ func pageDTO(page catalog.Page) (api.ItemPage, error) {
 	}
 	return result, nil
 }
-func savedDTO(ctx context.Context, q *dbgen.Queries, row dbgen.SavedSearch) (api.SavedSearch, error) {
+func categoryDTO(ctx context.Context, q *dbgen.Queries, row dbgen.Category) (api.Category, error) {
 	if err := domain.ValidateID(row.ID); err != nil {
-		return api.SavedSearch{}, fmt.Errorf("invalid stored query ID")
+		return api.Category{}, fmt.Errorf("invalid stored category ID")
 	}
 	if row.Version < 1 || row.Version > domain.MaxSafeInteger {
-		return api.SavedSearch{}, fmt.Errorf("invalid stored query version")
+		return api.Category{}, fmt.Errorf("invalid stored category version")
 	}
-	result := api.SavedSearch{Id: row.ID, Name: row.Name, QueryText: row.QueryText, Version: row.Version, ParserVersion: int(row.ParserVersion), ValidationState: api.SavedSearchValidationState(row.ValidationState), DisplayTerms: []api.DisplayTerm{}, MediaKind: null[api.SavedSearchMediaKind](nil)}
+	result := api.Category{Id: row.ID, Name: row.Name, QueryText: row.QueryText, Version: row.Version, ParserVersion: int(row.ParserVersion), ValidationState: api.CategoryValidationState(row.ValidationState), DisplayTerms: []api.DisplayTerm{}, MediaKind: null[api.CategoryMediaKind](nil)}
 	if row.MediaKind.Valid {
-		result.MediaKind = null(ptr(api.SavedSearchMediaKind(row.MediaKind.String)))
-	}
-	if row.LegacySourceText.Valid {
-		result.LegacySourceText = &row.LegacySourceText.String
+		result.MediaKind = null(ptr(api.CategoryMediaKind(row.MediaKind.String)))
 	}
 	if err := json.Unmarshal([]byte(row.QueryAstJson), &result.QueryAst); err != nil {
 		return result, err
@@ -128,7 +125,7 @@ func savedDTO(ctx context.Context, q *dbgen.Queries, row dbgen.SavedSearch) (api
 	if row.ValidationState == "needs_review" {
 		return result, nil
 	}
-	ast, err := organization.SavedAST(row)
+	ast, err := organization.CategoryAST(row)
 	if err != nil {
 		return result, err
 	}

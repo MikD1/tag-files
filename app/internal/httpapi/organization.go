@@ -71,16 +71,16 @@ func (s *server) GetTagStatistics(ctx context.Context, r api.GetTagStatisticsReq
 	}
 	return jsonResult(200, stats, 0)
 }
-func (s *server) ListSavedSearches(ctx context.Context, r api.ListSavedSearchesRequestObject) (api.ListSavedSearchesResponseObject, error) {
+func (s *server) ListCategories(ctx context.Context, r api.ListCategoriesRequestObject) (api.ListCategoriesResponseObject, error) {
 	return read(ctx, s, func(tx *sql.Tx) (response, error) {
 		q := dbgen.New(tx)
-		rows, err := q.ListSavedSearches(ctx)
+		rows, err := q.ListCategories(ctx)
 		if err != nil {
 			return response{}, err
 		}
-		results := []api.SavedSearch{}
+		results := []api.Category{}
 		for _, row := range rows {
-			dto, err := savedDTO(ctx, q, row)
+			dto, err := categoryDTO(ctx, q, row)
 			if err != nil {
 				return response{}, err
 			}
@@ -89,38 +89,38 @@ func (s *server) ListSavedSearches(ctx context.Context, r api.ListSavedSearchesR
 		return jsonResult(200, results, 0)
 	})
 }
-func (s *server) GetSavedSearch(ctx context.Context, r api.GetSavedSearchRequestObject) (api.GetSavedSearchResponseObject, error) {
+func (s *server) GetCategory(ctx context.Context, r api.GetCategoryRequestObject) (api.GetCategoryResponseObject, error) {
 	return read(ctx, s, func(tx *sql.Tx) (response, error) {
 		q := dbgen.New(tx)
-		row, err := q.GetSavedSearch(ctx, r.Id)
+		row, err := q.GetCategory(ctx, r.Id)
 		if err != nil {
 			return response{}, err
 		}
-		dto, err := savedDTO(ctx, q, row)
+		dto, err := categoryDTO(ctx, q, row)
 		if err != nil {
 			return response{}, err
 		}
 		return jsonResult(200, dto, row.Version)
 	})
 }
-func (s *server) CreateSavedSearch(ctx context.Context, r api.CreateSavedSearchRequestObject) (api.CreateSavedSearchResponseObject, error) {
+func (s *server) CreateCategory(ctx context.Context, r api.CreateCategoryRequestObject) (api.CreateCategoryResponseObject, error) {
 	return s.command(ctx, r.Params.IdempotencyKey, r.Body, func(tx *sql.Tx) (response, error) {
 		var kind *domain.MediaKind
 		if v := nullablePtr(r.Body.MediaKind); v != nil {
 			kind = ptr(domain.MediaKind(*v))
 		}
-		row, err := organization.CreateSavedSearch(ctx, tx, organization.NewSavedSearch{Name: r.Body.Name, QueryText: r.Body.QueryText, MediaKind: kind})
+		row, err := organization.CreateCategory(ctx, tx, organization.NewCategory{Name: r.Body.Name, QueryText: r.Body.QueryText, MediaKind: kind})
 		if err != nil {
 			return response{}, err
 		}
-		dto, err := savedDTO(ctx, dbgen.New(tx), row)
+		dto, err := categoryDTO(ctx, dbgen.New(tx), row)
 		if err != nil {
 			return response{}, err
 		}
-		return jsonResult(201, api.SavedSearchCommand{OperationId: r.Params.IdempotencyKey, Resource: dto}, row.Version)
+		return jsonResult(201, api.CategoryCommand{OperationId: r.Params.IdempotencyKey, Resource: dto}, row.Version)
 	})
 }
-func (s *server) PatchSavedSearch(ctx context.Context, r api.PatchSavedSearchRequestObject) (api.PatchSavedSearchResponseObject, error) {
+func (s *server) PatchCategory(ctx context.Context, r api.PatchCategoryRequestObject) (api.PatchCategoryResponseObject, error) {
 	version, err := match(r.Params.IfMatch)
 	if err != nil {
 		return nil, err
@@ -130,24 +130,24 @@ func (s *server) PatchSavedSearch(ctx context.Context, r api.PatchSavedSearchReq
 		if v := nullablePtr(r.Body.MediaKind); v != nil {
 			kind = ptr(domain.MediaKind(*v))
 		}
-		row, err := organization.PatchSavedSearch(ctx, tx, r.Id, version, organization.SavedSearchPatch{Name: r.Body.Name, QueryText: r.Body.QueryText, MediaKind: kind, SetMediaKind: r.Body.MediaKind.IsSpecified()})
+		row, err := organization.PatchCategory(ctx, tx, r.Id, version, organization.CategoryPatch{Name: r.Body.Name, QueryText: r.Body.QueryText, MediaKind: kind, SetMediaKind: r.Body.MediaKind.IsSpecified()})
 		if err != nil {
 			return response{}, err
 		}
-		dto, err := savedDTO(ctx, dbgen.New(tx), row)
+		dto, err := categoryDTO(ctx, dbgen.New(tx), row)
 		if err != nil {
 			return response{}, err
 		}
 		return jsonResult(200, dto, row.Version)
 	})
 }
-func (s *server) DeleteSavedSearch(ctx context.Context, r api.DeleteSavedSearchRequestObject) (api.DeleteSavedSearchResponseObject, error) {
+func (s *server) DeleteCategory(ctx context.Context, r api.DeleteCategoryRequestObject) (api.DeleteCategoryResponseObject, error) {
 	version, err := match(r.Params.IfMatch)
 	if err != nil {
 		return nil, err
 	}
 	return s.mutation(ctx, func(tx *sql.Tx) (response, error) {
-		if err := organization.DeleteSavedSearch(ctx, tx, r.Id, version); err != nil {
+		if err := organization.DeleteCategory(ctx, tx, r.Id, version); err != nil {
 			return response{}, err
 		}
 		return jsonResult(204, nil, 0)

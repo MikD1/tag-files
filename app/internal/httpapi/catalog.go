@@ -9,8 +9,8 @@ import (
 	"github.com/mikd1/tag-files/app/internal/httpapi/api"
 )
 
-func filter(q *string, kind *api.MediaKind, saved, collection *int64) catalog.Filter {
-	f := catalog.Filter{Query: q, SavedSearchID: saved, CollectionID: collection}
+func filter(q *string, kind *api.MediaKind, category, collection *int64) catalog.Filter {
+	f := catalog.Filter{Query: q, CategoryID: category, CollectionID: collection}
 	if kind != nil {
 		f.Kind = ptr(domain.MediaKind(*kind))
 	}
@@ -18,10 +18,10 @@ func filter(q *string, kind *api.MediaKind, saved, collection *int64) catalog.Fi
 }
 func (s *server) ListItems(ctx context.Context, r api.ListItemsRequestObject) (api.ListItemsResponseObject, error) {
 	p := r.Params
-	if p.SavedSearchId != nil && (p.Q != nil || p.Kind != nil) {
-		return nil, &protocolError{400, "filter_source_conflict", "Choose a saved search or query and kind"}
+	if p.CategoryId != nil && (p.Q != nil || p.Kind != nil) {
+		return nil, &protocolError{400, "filter_source_conflict", "Choose a category or query and kind"}
 	}
-	page, err := catalog.List(ctx, s.s.Reader(), catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.SavedSearchId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Page: value(p.Page), PageSize: value(p.PageSize), Seed: value(p.Seed)})
+	page, err := catalog.List(ctx, s.s.Reader(), catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.CategoryId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Page: value(p.Page), PageSize: value(p.PageSize), Seed: value(p.Seed)})
 	if err != nil {
 		return nil, err
 	}

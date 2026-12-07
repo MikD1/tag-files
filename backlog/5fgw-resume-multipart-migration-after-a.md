@@ -1,5 +1,5 @@
 ---
-status: todo
+status: dropped
 priority: p1
 created: 2026-12-04
 ---
@@ -15,7 +15,7 @@ Keep the watchdog and checksum checks in force. Reuse an uploaded part only when
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The tool covered by this task has been retired.
 
 ---
 

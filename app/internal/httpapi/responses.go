@@ -22,14 +22,14 @@ func (r response) VisitRecordViewResponse(w http.ResponseWriter) error          
 func (r response) VisitCreateNavigationContextResponse(w http.ResponseWriter) error {
 	return r.write(w)
 }
-func (r response) VisitGetNeighborsResponse(w http.ResponseWriter) error      { return r.write(w) }
-func (r response) VisitGetOperationResponse(w http.ResponseWriter) error      { return r.write(w) }
-func (r response) VisitListSavedSearchesResponse(w http.ResponseWriter) error { return r.write(w) }
-func (r response) VisitCreateSavedSearchResponse(w http.ResponseWriter) error { return r.write(w) }
-func (r response) VisitDeleteSavedSearchResponse(w http.ResponseWriter) error { return r.write(w) }
-func (r response) VisitGetSavedSearchResponse(w http.ResponseWriter) error    { return r.write(w) }
-func (r response) VisitPatchSavedSearchResponse(w http.ResponseWriter) error  { return r.write(w) }
-func (r response) VisitGetTagStatisticsResponse(w http.ResponseWriter) error  { return r.write(w) }
-func (r response) VisitListTagsResponse(w http.ResponseWriter) error          { return r.write(w) }
-func (r response) VisitCreateTagResponse(w http.ResponseWriter) error         { return r.write(w) }
-func (r response) VisitRenameTagResponse(w http.ResponseWriter) error         { return r.write(w) }
+func (r response) VisitGetNeighborsResponse(w http.ResponseWriter) error     { return r.write(w) }
+func (r response) VisitGetOperationResponse(w http.ResponseWriter) error     { return r.write(w) }
+func (r response) VisitListCategoriesResponse(w http.ResponseWriter) error   { return r.write(w) }
+func (r response) VisitCreateCategoryResponse(w http.ResponseWriter) error   { return r.write(w) }
+func (r response) VisitDeleteCategoryResponse(w http.ResponseWriter) error   { return r.write(w) }
+func (r response) VisitGetCategoryResponse(w http.ResponseWriter) error      { return r.write(w) }
+func (r response) VisitPatchCategoryResponse(w http.ResponseWriter) error    { return r.write(w) }
+func (r response) VisitGetTagStatisticsResponse(w http.ResponseWriter) error { return r.write(w) }
+func (r response) VisitListTagsResponse(w http.ResponseWriter) error         { return r.write(w) }
+func (r response) VisitCreateTagResponse(w http.ResponseWriter) error        { return r.write(w) }
+func (r response) VisitRenameTagResponse(w http.ResponseWriter) error        { return r.write(w) }

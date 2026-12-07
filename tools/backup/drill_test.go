@@ -199,17 +199,6 @@ func inventory(t *testing.T, c *objectstore.Client) map[string]storedFact {
 	}
 	return out
 }
-func testPut(t *testing.T, c *objectstore.Client, key string, data []byte, typ string, metadata map[string]string) {
-	t.Helper()
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
-	if e := c.Put(context.Background(), key, bytes.NewReader(data), int64(len(data)), hash, typ, metadata); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := c.Verify(context.Background(), key, int64(len(data)), hash); e != nil {
-		t.Fatal(e)
-	}
-}
 func createUpload(t *testing.T, db *store.Store, c *ingestion.Coordinator, data []byte, size int64, old bool) (ingestion.Session, error) {
 	t.Helper()
 	now := time.Now()
@@ -235,67 +224,19 @@ func createUpload(t *testing.T, db *store.Store, c *ingestion.Coordinator, data 
 	}
 	return s, e
 }
-func legacyFixture(t *testing.T, db *store.Store, c *objectstore.Client, library string) {
+func checkPhotoMetadata(t *testing.T, db *sql.DB, itemID int64, uploadID, assetID string) {
 	t.Helper()
-	for i, kind := range []string{"Unknown", "Text", "Image", "Video", "Audio"} {
-		id := int64(100 + i)
-		asset := domain.NewUUID()
-		key := "primary/" + library + "/" + asset + "/legacy-" + strings.ToLower(kind)
-		data := []byte("immutable legacy " + kind + " 雪")
-		sum := sha256.Sum256(data)
-		typ := []string{"application/octet-stream", "text/plain", "image/png", "video/mp4", "audio/mpeg"}[i]
-		testPut(t, c, key, data, typ, map[string]string{"fixture": "legacy", "exact": "Case-Sensitive"})
-		e := db.Write(context.Background(), func(tx *sql.Tx) error {
-			if _, e := tx.Exec("INSERT INTO items(id,description,media_kind,uploaded_at_utc,is_favorite,view_count,duration_ticks,state) VALUES(?,?,?,'2001-02-03T04:05:06.0000000Z',1,42,9223372036854775807,'importing')", id, "Описа́ние/雪", kind); e != nil {
-				return e
-			}
-			if _, e := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,?,?,?,?,'published')", asset, id, key, len(data), hex.EncodeToString(sum[:]), typ, "legacy_preserved"); e != nil {
-				return e
-			}
-			_, e := tx.Exec("UPDATE items SET primary_asset_id=?,state='ready' WHERE id=?", asset, id)
-			return e
-		})
-		if e != nil {
-			t.Fatal(e)
-		}
-	}
-	if e := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec("INSERT INTO tags(id,name) VALUES(71,'雪'),(72,'雪'),(73,'雪A'),(74,'雪a'); INSERT INTO item_tags(item_id,tag_id) VALUES(100,71),(100,72),(104,74)")
-		return e
-	}); e != nil {
-		t.Fatal(e)
-	}
-}
-func checkLegacy(t *testing.T, db *sql.DB) {
-	t.Helper()
-	rows, e := db.Query("SELECT i.id,i.media_kind,i.description,i.is_favorite,i.view_count,CAST(i.duration_ticks AS TEXT),i.upload_id,i.uploaded_at_utc,group_concat(t.id,',') FROM items i LEFT JOIN item_tags it ON it.item_id=i.id LEFT JOIN tags t ON t.id=it.tag_id WHERE i.id BETWEEN 100 AND 104 GROUP BY i.id ORDER BY i.id")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer rows.Close()
-	i := 0
-	for rows.Next() {
-		var id, fav, views int64
-		var kind, desc, ticks, stamp string
-		var upload, tagIDs sql.NullString
-		if e = rows.Scan(&id, &kind, &desc, &fav, &views, &ticks, &upload, &stamp, &tagIDs); e != nil {
-			t.Fatal(e)
-		}
-		if id != int64(100+i) || kind != []string{"Unknown", "Text", "Image", "Video", "Audio"}[i] || desc != "Описа́ние/雪" || fav != 1 || views != 42 || ticks != "9223372036854775807" || upload.Valid || stamp != "2001-02-03T04:05:06.0000000Z" {
-			t.Fatalf("legacy row changed: %d %s %s %s", id, kind, desc, ticks)
-		}
-		if i == 0 && tagIDs.String != "71,72" || i == 4 && tagIDs.String != "74" {
-			t.Fatalf("legacy tag joins changed: %d %s", id, tagIDs.String)
-		}
-		i++
-	}
-	if i != 5 || rows.Err() != nil {
-		t.Fatal("legacy rows lost", i, rows.Err())
-	}
-	rows.Close()
-	var names string
-	if e = db.QueryRow("SELECT group_concat(name,'|') FROM (SELECT name FROM tags ORDER BY id)").Scan(&names); e != nil || names != "雪|雪|雪A|雪a" {
-		t.Fatal("tag values merged/normalized", names, e)
+	var favorite bool
+	var views int64
+	var tags string
+	err := db.QueryRow(`SELECT is_favorite, view_count,
+		(SELECT group_concat(id || '=' || name, '|') FROM
+		  (SELECT t.id, t.name FROM tags t JOIN item_tags it ON it.tag_id=t.id
+		   WHERE it.item_id=items.id ORDER BY t.id))
+		FROM items WHERE id=? AND upload_id=? AND primary_asset_id=? AND media_kind='Image' AND state='ready'`,
+		itemID, uploadID, assetID).Scan(&favorite, &views, &tags)
+	if err != nil || !favorite || views != 42 || tags != "71=雪|72=雪|73=雪A|74=雪a" {
+		t.Fatalf("photo metadata changed: favorite=%t views=%d tags=%q err=%v", favorite, views, tags, err)
 	}
 }
 
@@ -330,7 +271,6 @@ func TestDockerColdRestoreFullNativeState(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	legacyFixture(t, db, client, pair.LibraryID)
 	var photo bytes.Buffer
 	if e = png.Encode(&photo, image.NewNRGBA(image.Rect(0, 0, 13, 9))); e != nil {
 		t.Fatal(e)
@@ -356,6 +296,18 @@ func TestDockerColdRestoreFullNativeState(t *testing.T) {
 	}
 	published, e := uploads.PublishPrimary(ctx, job, primary.ID, time.Now())
 	if e != nil {
+		t.Fatal(e)
+	}
+	if e = db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO tags(id,name) VALUES(71,'雪'),(72,'雪'),(73,'雪A'),(74,'雪a')"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO item_tags(item_id,tag_id) SELECT ?,id FROM tags", published.ItemID); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE items SET is_favorite=1,view_count=42 WHERE id=?", published.ItemID)
+		return err
+	}); e != nil {
 		t.Fatal(e)
 	}
 	failedData := []byte("retained failed input bytes")
@@ -417,10 +369,12 @@ func TestDockerColdRestoreFullNativeState(t *testing.T) {
 	if e = db.Write(ctx, func(tx *sql.Tx) error { _, e := ingestion.Cancel(ctx, tx, cancelled.ID, time.Now()); return e }); e != nil {
 		t.Fatal(e)
 	}
-	checkLegacy(t, db.Reader())
+	checkPhotoMetadata(t, db.Reader(), published.ItemID, ready.ID, primary.ID)
 	expectedObjects := inventory(t, client)
-	if len(expectedObjects) < 8 {
-		t.Fatal("insufficient native object fixtures")
+	for _, key := range []string{primary.ObjectKey, candidate.ObjectKey, failed.IncomingKey, ready.IncomingKey, queued.IncomingKey} {
+		if _, ok := expectedObjects[key]; !ok {
+			t.Fatalf("missing fixture object %s", key)
+		}
 	}
 	if e = db.Close(); e != nil {
 		t.Fatal(e)
@@ -468,7 +422,7 @@ func TestDockerColdRestoreFullNativeState(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	checkLegacy(t, readOnly)
+	checkPhotoMetadata(t, readOnly, published.ItemID, ready.ID, primary.ID)
 	var candidateHash, candidateState string
 	var candidateSize, candidateWidth, candidateGeneration int64
 	if e = readOnly.QueryRow("SELECT sha256,state,size_bytes,width,lease_generation FROM assets WHERE id=?", candidate.ID).Scan(&candidateHash, &candidateState, &candidateSize, &candidateWidth, &candidateGeneration); e != nil || candidateHash != hex.EncodeToString(sum[:]) || candidateState != "verified" || candidateSize != int64(photo.Len()) || candidateWidth != 13 || candidateGeneration != interrupted.LeaseGeneration {

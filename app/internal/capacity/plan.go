@@ -60,7 +60,7 @@ func (m *Manager) load(ctx context.Context, extra Extra) (plan, error) {
 	}
 	// A queued derivative is an intent, not a concurrently running producer.
 	// The runner checks this budget after claiming and before source IO. This
-	// keeps one oversized legacy poster from reserving every queued file's peak.
+	// keeps one oversized poster from reserving every queued file's peak.
 	after = ""
 	for {
 		rows, err := q.ListCapacityPosters(ctx, dbgen.ListCapacityPostersParams{AfterID: after, LimitCount: 100})

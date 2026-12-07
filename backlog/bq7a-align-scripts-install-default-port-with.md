@@ -7,7 +7,7 @@ created: 2026-11-24
 
 ## Summary
 
-`scripts/install` defaults to port 4200, while `setup.sh`, `compose.yml` and the docs use 8080. 4200 looks like a leftover from the old Angular dev server.
+`scripts/install` defaults to port 4200, while `setup.sh`, `compose.yml` and the docs use 8080.
 
 ## Decisions
 

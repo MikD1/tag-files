@@ -1,5 +1,5 @@
 // Package application owns the one library's startup, admission, queue and
-// joined shutdown. Offline migration/backup/restore are not runtime features.
+// joined shutdown.
 package application
 
 import (

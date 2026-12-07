@@ -25,8 +25,6 @@ The "same tags" related items need exactly the same non-empty tag set as the ope
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Exact set equality: `app/internal/catalog/search.go:292-315` (`GET /items/{id}/similar`).
 - Docs: `docs/product/README.md` Viewer.
 
