@@ -25,8 +25,6 @@ Categories are created on the Categories page by typing a query. A shortcut in t
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - The saved-searches API exists. The library URL holds `q`, `photos` and `videos`.
 - Docs: `docs/product/README.md`.
 

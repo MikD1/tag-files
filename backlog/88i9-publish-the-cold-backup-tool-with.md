@@ -29,7 +29,7 @@ Publishing the tool with each release would make backups work from release asset
 
 Found while validating the docs against the code during af-setup (2026-11-24).
 
-- `scripts/release-images:16` publishes only the app, storage and migrate images. Build: `tools/backup/Dockerfile`. Host script: `tools/backup/cold-backup` (Python).
+- `scripts/release-images:16` publishes only the app and storage images. Build: `tools/backup/Dockerfile`. Host script: `tools/backup/cold-backup` (Python).
 - Options: publish `ghcr.io/mikd1/tag-files-backup:<version>` and attach `cold-backup` to the release, or bundle the tool in an existing image.
 - `scripts/update --backup-tool-image` could then default to the published image of the installed version.
 - Docs: `docs/operations/README.md` (updates, backups) and the README backup paragraph.

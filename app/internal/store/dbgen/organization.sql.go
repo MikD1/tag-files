@@ -41,7 +41,7 @@ func (q *Queries) CreateCollection(ctx context.Context, name string) (Collection
 
 const createSavedSearch = `-- name: CreateSavedSearch :one
 INSERT INTO saved_searches(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
-VALUES(?,?,?,?,?,?) RETURNING id, name, query_text, legacy_source_text, query_ast_json, parser_version, media_kind, validation_state, version
+VALUES(?,?,?,?,?,?) RETURNING id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version
 `
 
 type CreateSavedSearchParams struct {
@@ -67,7 +67,6 @@ func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchPa
 		&i.ID,
 		&i.Name,
 		&i.QueryText,
-		&i.LegacySourceText,
 		&i.QueryAstJson,
 		&i.ParserVersion,
 		&i.MediaKind,
@@ -164,7 +163,7 @@ func (q *Queries) GetCollectionSummary(ctx context.Context, id int64) (GetCollec
 }
 
 const getSavedSearch = `-- name: GetSavedSearch :one
-SELECT id, name, query_text, legacy_source_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches WHERE id=?
+SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches WHERE id=?
 `
 
 func (q *Queries) GetSavedSearch(ctx context.Context, id int64) (SavedSearch, error) {
@@ -174,7 +173,6 @@ func (q *Queries) GetSavedSearch(ctx context.Context, id int64) (SavedSearch, er
 		&i.ID,
 		&i.Name,
 		&i.QueryText,
-		&i.LegacySourceText,
 		&i.QueryAstJson,
 		&i.ParserVersion,
 		&i.MediaKind,
@@ -278,7 +276,7 @@ func (q *Queries) ListCollections(ctx context.Context) ([]ListCollectionsRow, er
 }
 
 const listSavedSearches = `-- name: ListSavedSearches :many
-SELECT id, name, query_text, legacy_source_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches ORDER BY name COLLATE BINARY,id
+SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches ORDER BY name COLLATE BINARY,id
 `
 
 func (q *Queries) ListSavedSearches(ctx context.Context) ([]SavedSearch, error) {
@@ -294,7 +292,6 @@ func (q *Queries) ListSavedSearches(ctx context.Context) ([]SavedSearch, error) 
 			&i.ID,
 			&i.Name,
 			&i.QueryText,
-			&i.LegacySourceText,
 			&i.QueryAstJson,
 			&i.ParserVersion,
 			&i.MediaKind,
@@ -378,7 +375,7 @@ func (q *Queries) RenameTag(ctx context.Context, arg RenameTagParams) (Tag, erro
 const updateSavedSearch = `-- name: UpdateSavedSearch :one
 UPDATE saved_searches SET name=?,query_text=?,query_ast_json=?,parser_version=?,
     media_kind=?,validation_state=?,version=version+1
-WHERE id=? AND version=? RETURNING id, name, query_text, legacy_source_text, query_ast_json, parser_version, media_kind, validation_state, version
+WHERE id=? AND version=? RETURNING id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version
 `
 
 type UpdateSavedSearchParams struct {
@@ -408,7 +405,6 @@ func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchPa
 		&i.ID,
 		&i.Name,
 		&i.QueryText,
-		&i.LegacySourceText,
 		&i.QueryAstJson,
 		&i.ParserVersion,
 		&i.MediaKind,

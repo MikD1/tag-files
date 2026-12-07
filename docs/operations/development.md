@@ -40,7 +40,7 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | Command | Coverage |
 | --- | --- |
 | `scripts/generate` | sqlc and OpenAPI Go/TypeScript generation |
-| `scripts/check` | Generated output, gofmt, Go vet/tests/race for `app`, race tests for `tools/migrate` and `tools/backup`, Python tests for `tools/backup` and `scripts/test_*.py` (integration cases skip without their flags), web checks |
+| `scripts/check` | Generated output, gofmt, Go vet/tests/race for `app`, Go vet and race tests for `tools/backup`, Python tests for `tools/backup` and `scripts/test_*.py` (integration cases skip without their flags), web checks |
 | `scripts/check-web` | TypeScript, ESLint, unit tests, production web build |
 | `npm --prefix web run test:browser` | Chromium/WebKit against a Go HTTP/SQLite fixture; needs Go and free ports 18080 and 15173 |
 | `scripts/check-media` | Host FFmpeg and worker/media integration |
@@ -53,13 +53,11 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | `scripts/check-large-upload` | 20 GiB upload (50-minute timeout) |
 | `scripts/check-browser-large`, `scripts/check-browser-performance` | Large and performance browser runs; require `TAG_FILES_BROWSER_APP_IMAGE`, `TAG_FILES_BROWSER_STORAGE_IMAGE` |
 | `scripts/check-performance` | Performance checks |
-| `scripts/check-migration-large` | Large interrupted and resumed migration run; target image `TAG_FILES_MIGRATE_STORAGE_IMAGE` (default `tag-files-storage:local-check`); needs `chrislusf/seaweedfs:4.53` already pulled |
 | `tools/backup/check-drill` | Isolated backup/restore integration suite |
 
 CI also runs the Docker integration suites `TAG_FILES_DEPLOYMENT_INTEGRATION=1`
-for `scripts/test_install_update.py` and `scripts/test_host_data.py`, and
-`TAG_FILES_MIGRATE_INTEGRATION=1 TAG_FILES_MIGRATE_STORAGE_IMAGE=…` for
-`go test` in `tools/migrate`. Integration harnesses create isolated libraries
+for `scripts/test_install_update.py` and `scripts/test_host_data.py`.
+Integration harnesses create isolated libraries
 and may retain ignored failure reports. The host-data test replaces an older
 `compose.yml` with the release asset and compares the effective Compose configuration.
 It pulls two new images from a disposable loopback registry, starts the services
@@ -81,31 +79,3 @@ TMPDIR=/path/on/file-share TAG_FILES_DEPLOYMENT_INTEGRATION=1 \
   TAG_FILES_BACKUP_IMAGE=tag-files-cold-backup:local-drill \
   python3 -m unittest discover -s scripts -p test_host_data.py -v
 ```
-
-## Migration rehearsal
-
-After building the local app and storage images, rehearse the complete migration
-on disposable SQLite/MinIO data. The rehearsal checks that the old database and
-storage files outside `.minio.sys` stay byte-identical and keep their owners,
-that unused files stay behind and are listed in `not-migrated.jsonl`, that the
-migration state holds no media copy, and that the old installation starts again
-afterwards. It also covers interruptions in the hash pass and the copy, the
-watchdog, explicit source issue decisions, old-format state and insufficient
-free space. It checks the progress and count report and confirms that a missing
-target link stops startup.
-
-```sh
-docker build --build-arg APP_IMAGE=tag-files-app:local \
-  -f tools/migrate/Dockerfile -t tag-files-migrate:local .
-TAG_FILES_MIGRATION_INTEGRATION=1 \
-  TAG_FILES_MIGRATION_STORAGE_IMAGE=tag-files-storage:local \
-  python3 -m unittest discover \
-  -s scripts -p test_migrate.py -v
-```
-
-The test builds its pinned upstream MinIO fixture if needed. It uses a temporary
-directory beside the checkout; set `TAG_FILES_MIGRATION_TEST_ROOT` to choose
-another disk with enough capacity. Owner checks need a disk that shows real
-file owners, not a shared folder that maps them. `TAG_FILES_MIGRATION_APP_IMAGE`,
-`TAG_FILES_MIGRATION_IMAGE` and `TAG_FILES_MIGRATION_MINIO_IMAGE` override the
-images; `TAG_FILES_MIGRATION_KEEP_FAILURES` keeps failed runs.

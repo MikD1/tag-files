@@ -3,7 +3,6 @@ model {
   owner = person 'Library owner' 'Uploads, tags and browses photos and videos in a browser on the same machine; installs, updates and backs up the library'
 
   github = external 'GitHub' 'Release downloads and GHCR images, including the stable app and storage update channel'
-  legacy = external 'Legacy installation' 'Previous C#/Angular Tag Files with SQLite and MinIO; source for the one-time migration'
 
   tagFiles = system 'Tag Files' 'Local photo and video library with tag search, collections, categories and favorites' {
 
@@ -82,18 +81,13 @@ model {
     backupTool = container 'Cold backup tool' 'Backs up, verifies and restores the stopped metadata/storage pair with deployment configuration' {
       technology 'Go, Python host script'
     }
-
-    migrateTool = container 'Migration tool' 'Offline, resumable copy of a legacy library into a new installation; reads the stopped legacy storage in place, keeps the old installation as the rollback point and verifies the result' {
-      technology 'Go, POSIX sh'
-    }
   }
 
   // People and tools
   owner -> tagFiles.spa 'browses, tags and uploads'
   owner -> tagFiles.installer 'installs and updates'
   owner -> tagFiles.backupTool 'backs up and restores'
-  owner -> tagFiles.migrateTool 'migrates a legacy library'
-  owner -> github 'downloads the installer, Compose file or migration script'
+  owner -> github 'downloads the installer and Compose file'
 
   tagFiles.installer -> github 'pulls app and storage images' {
     technology 'Docker Compose, GHCR'
@@ -104,15 +98,6 @@ model {
   }
   tagFiles.backupTool -> tagFiles.media 'archives and restores' {
     technology 'files'
-  }
-  tagFiles.migrateTool -> legacy 'starts the legacy MinIO on the original storage and reads metadata and objects' {
-    technology 'SQLite, S3, Docker'
-  }
-  tagFiles.migrateTool -> tagFiles.db 'writes migrated metadata' {
-    technology 'SQL'
-  }
-  tagFiles.migrateTool -> tagFiles.storage 'writes migrated objects' {
-    technology 'S3'
   }
 
   // Browser to application

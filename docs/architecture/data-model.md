@@ -1,7 +1,7 @@
 # Data model
 
 SQLite schema from the Goose migrations in `app/internal/store/migrations/`
-(schema version 7). Static queries live in `app/internal/store/queries/`.
+(schema version 8). Static queries live in `app/internal/store/queries/`.
 
 ## Catalog
 

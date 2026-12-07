@@ -119,7 +119,7 @@ func TestAppChecksAuthenticatedStorageReleaseBeforeOpeningLibrary(t *testing.T) 
 	}{
 		{"matching", "v1.2.3", "v1.2.3", ""},
 		{"different", "v1.2.3", "v1.2.4", "docker compose pull"},
-		{"legacy storage", "v1.2.3", "", ""},
+		{"storage without release", "v1.2.3", "", ""},
 		{"development storage", "v1.2.3", "development", ""},
 		{"development app", "development", "v1.2.3", ""},
 		{"unavailable storage", "v1.2.3", "", storageprotocol.ErrAuthentication.Error()},
@@ -472,7 +472,7 @@ func TestApplicationShutdownJoinsActivePosterReadAndRequeuesWithoutRetryCharge(t
 		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Image',?,'importing') RETURNING id", store.Timestamp(time.Now())).Scan(&itemID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,128,?,'image/jpeg','legacy','published')", assetID, itemID, key, strings.Repeat("a", 64)); err != nil {
+		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,128,?,'image/jpeg','upload','published')", assetID, itemID, key, strings.Repeat("a", 64)); err != nil {
 			return err
 		}
 		if err := q.MarkItemReady(ctx, dbgen.MarkItemReadyParams{ID: itemID, PrimaryAssetID: sql.NullString{String: assetID, Valid: true}}); err != nil {

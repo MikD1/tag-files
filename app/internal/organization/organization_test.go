@@ -235,7 +235,7 @@ func TestCollectionDeletionPreservesItemsAndBumpsTheirVersions(t *testing.T) {
 	}
 }
 
-func TestTagNamesAndGlobalStatisticsPreserveLegacyGrouping(t *testing.T) {
+func TestTagNamesAndGlobalStatisticsGroupByExactName(t *testing.T) {
 	s := library(t)
 	write(t, s, func(tx *sql.Tx) error {
 		for _, name := range []string{"cat", "cat", "Cat", "unused", "кошки-猫"} {

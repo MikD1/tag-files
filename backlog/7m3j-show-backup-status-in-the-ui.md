@@ -25,8 +25,6 @@ The app knows nothing about backups and shows no last-backup status. A read-only
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - `cold-backup` runs with both services stopped. It could leave a marker that the app reads on startup.
 - Related: `88i9` (Publish the cold backup tool with releases).
 

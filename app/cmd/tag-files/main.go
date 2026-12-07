@@ -1,5 +1,4 @@
-// tag-files runs the application. Data migration and backup/restore remain
-// separate offline tools; this command only serves or checks runtime health.
+// tag-files serves the application and checks runtime health.
 package main
 
 import (

@@ -610,7 +610,6 @@ export interface components {
             id: components["schemas"]["EntityId"];
             name: string;
             queryText: string;
-            legacySourceText?: string;
             queryAst: components["schemas"]["QueryAST"];
             displayTerms: components["schemas"]["DisplayTerm"][];
             parserVersion: number;

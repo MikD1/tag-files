@@ -19,5 +19,5 @@ func Insufficient(err error) bool {
 		return true
 	}
 	var s3 *objectstore.Error
-	return errors.As(err, &s3) && (s3.Status == 507 || s3.Code == "InsufficientStorage" || s3.Code == "XMinioStorageFull")
+	return errors.As(err, &s3) && (s3.Status == 507 || s3.Code == "InsufficientStorage")
 }

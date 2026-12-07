@@ -14,19 +14,15 @@ graph TB
   Owner@{ icon: "fa:user", shape: rounded, label: "Library owner" }
   TagFiles@{ shape: rectangle, label: "Tag Files" }
   Github@{ shape: rectangle, label: "GitHub" }
-  Legacy@{ shape: rectangle, label: "Legacy installation" }
-  Owner -. "`downloads the installer,
-Compose file or migration script`" .-> Github
+  Owner -. "`downloads the installer
+and Compose file`" .-> Github
   Owner -. "`[...]`" .-> TagFiles
   TagFiles -. "`pulls app and storage images`" .-> Github
-  TagFiles -. "`starts the legacy MinIO on
-the original storage and
-reads metadata and objects`" .-> Legacy
   classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
   class TagFiles primary
   classDef gray fill:#737373,stroke:#525252,color:#fafafa
-  class Github,Legacy gray
-  linkStyle 0,1,2,3 stroke:#8D8D8D,stroke-dasharray:8 4
+  class Github gray
+  linkStyle 0,1,2 stroke:#8D8D8D,stroke-dasharray:8 4
 ```
 
 ### C2 · Containers
@@ -40,7 +36,6 @@ graph TB
   subgraph TagFiles["`Tag Files`"]
     TagFiles.Spa@{ shape: rounded, label: "Web UI" }
     TagFiles.Installer@{ shape: rectangle, label: "Deployment tools" }
-    TagFiles.MigrateTool@{ shape: rectangle, label: "Migration tool" }
     TagFiles.App@{ shape: rectangle, label: "Application" }
     TagFiles.BackupTool@{ shape: rectangle, label: "Cold backup tool" }
     TagFiles.Scratch@{ shape: disk, label: "Scratch" }
@@ -49,31 +44,24 @@ graph TB
     TagFiles.Media@{ shape: disk, label: "Media volume" }
   end
   Github@{ shape: rectangle, label: "GitHub" }
-  Legacy@{ shape: rectangle, label: "Legacy installation" }
   Owner -. "`browses, tags and uploads`" .-> TagFiles.Spa
   Owner -. "`installs and updates`" .-> TagFiles.Installer
   Owner -. "`backs up and restores`" .-> TagFiles.BackupTool
-  Owner -. "`migrates a legacy library`" .-> TagFiles.MigrateTool
   TagFiles.Spa -. "`[...]`" .-> TagFiles.App
   TagFiles.App -. "`reads and writes`" .-> TagFiles.Db
   TagFiles.App -. "`runs FFmpeg attempts in`" .-> TagFiles.Scratch
   TagFiles.App -. "`stores, reads and deletes media;
 pairs the library; queries capacity`" .-> TagFiles.Storage
   TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Db
-  TagFiles.MigrateTool -. "`writes migrated metadata`" .-> TagFiles.Db
   TagFiles.Storage -. "`[...]`" .-> TagFiles.Media
-  TagFiles.MigrateTool -. "`writes migrated objects`" .-> TagFiles.Storage
   TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Media
   TagFiles.Installer -. "`runs before a pinned update`" .-> TagFiles.BackupTool
   TagFiles.Installer -. "`pulls app and storage images`" .-> Github
-  TagFiles.MigrateTool -. "`starts the legacy MinIO on
-the original storage and
-reads metadata and objects`" .-> Legacy
   classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
-  class TagFiles.Spa,TagFiles.Installer,TagFiles.MigrateTool,TagFiles.App,TagFiles.BackupTool,TagFiles.Scratch,TagFiles.Storage,TagFiles.Db,TagFiles.Media primary
+  class TagFiles.Spa,TagFiles.Installer,TagFiles.App,TagFiles.BackupTool,TagFiles.Scratch,TagFiles.Storage,TagFiles.Db,TagFiles.Media primary
   classDef gray fill:#737373,stroke:#525252,color:#fafafa
-  class Github,Legacy gray
-  linkStyle 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 stroke:#8D8D8D,stroke-dasharray:8 4
+  class Github gray
+  linkStyle 0,1,2,3,4,5,6,7,8,9,10,11 stroke:#8D8D8D,stroke-dasharray:8 4
 ```
 
 ### C3 · Application components

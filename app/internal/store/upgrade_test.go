@@ -12,7 +12,7 @@ import (
 func TestSchemaOneUpgradePreservesLibraryAndLiveWriteIntentsOutliveSessions(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "library.sqlite")
-	legacy, err := sql.Open("sqlite3", dsn(path, false))
+	previous, err := sql.Open("sqlite3", dsn(path, false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestSchemaOneUpgradePreservesLibraryAndLiveWriteIntentsOutliveSessions(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, legacy, fstest.MapFS{"00001_library.sql": &fstest.MapFile{Data: versionOne}})
+	provider, err := goose.NewProvider(goose.DialectSQLite3, previous, fstest.MapFS{"00001_library.sql": &fstest.MapFile{Data: versionOne}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,16 +28,16 @@ func TestSchemaOneUpgradePreservesLibraryAndLiveWriteIntentsOutliveSessions(t *t
 		t.Fatal(err)
 	}
 	var identity string
-	if err := legacy.QueryRow("SELECT library_id FROM library_meta").Scan(&identity); err != nil {
+	if err := previous.QueryRow("SELECT library_id FROM library_meta").Scan(&identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(`INSERT INTO tags(id,name) VALUES(11,'猫'),(12,'猫');
+	if _, err := previous.Exec(`INSERT INTO tags(id,name) VALUES(11,'猫'),(12,'猫');
 INSERT INTO items(id,media_kind,uploaded_at_utc,duration_ticks,state) VALUES(23,'Video','2001-02-03T04:05:06.1234567Z',9223372036854775807,'missing');
 INSERT INTO upload_sessions(id,batch_id,client_file_id,client_filename,expected_size,part_size,part_count,incoming_key,state,created_at_utc)
 VALUES('11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','retain.heic',7,5242880,1,'incoming/owned/source','failed','2001-01-01T00:00:00.0000000Z');`); err != nil {
 		t.Fatal(err)
 	}
-	if err := legacy.Close(); err != nil {
+	if err := previous.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Open(ctx, dir)
@@ -108,7 +108,7 @@ VALUES('44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555
 
 func TestSchemaThreeUpgradeAddsUnboundPairWithoutChangingHistoricalData(t *testing.T) {
 	dir := t.TempDir()
-	legacy, err := sql.Open("sqlite3", dsn(filepath.Join(dir, "library.sqlite"), false))
+	previous, err := sql.Open("sqlite3", dsn(filepath.Join(dir, "library.sqlite"), false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestSchemaThreeUpgradeAddsUnboundPairWithoutChangingHistoricalData(t *testi
 		}
 		files[name] = &fstest.MapFile{Data: data}
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, legacy, files)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, previous, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,13 +128,13 @@ func TestSchemaThreeUpgradeAddsUnboundPairWithoutChangingHistoricalData(t *testi
 		t.Fatal(err)
 	}
 	var identity string
-	if err := legacy.QueryRow("SELECT library_id FROM library_meta").Scan(&identity); err != nil {
+	if err := previous.QueryRow("SELECT library_id FROM library_meta").Scan(&identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(`INSERT INTO tags(id,name) VALUES(11,'猫'),(12,'猫'); INSERT INTO items(id,media_kind,uploaded_at_utc,duration_ticks,state) VALUES(23,'Video','2001-02-03T04:05:06.1234567Z',9223372036854775807,'missing')`); err != nil {
+	if _, err := previous.Exec(`INSERT INTO tags(id,name) VALUES(11,'猫'),(12,'猫'); INSERT INTO items(id,media_kind,uploaded_at_utc,duration_ticks,state) VALUES(23,'Video','2001-02-03T04:05:06.1234567Z',9223372036854775807,'missing')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := legacy.Close(); err != nil {
+	if err := previous.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Open(ctx, dir)
@@ -153,7 +153,7 @@ func TestSchemaThreeUpgradeAddsUnboundPairWithoutChangingHistoricalData(t *testi
 		t.Fatal("upgrade rounded ticks", err)
 	}
 	if err := s.Reader().QueryRow("SELECT count(*) FROM tags WHERE name='猫'").Scan(&count); err != nil || count != 2 {
-		t.Fatal("upgrade merged legacy tag IDs", err)
+		t.Fatal("upgrade merged tag IDs", err)
 	}
 }
 
@@ -193,7 +193,7 @@ VALUES('44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555
 
 func TestSchemaTwoUpgradePreservesOldCandidatesAndFreezesNewOutputDescriptor(t *testing.T) {
 	directory := t.TempDir()
-	legacy, err := sql.Open("sqlite3", dsn(filepath.Join(directory, "library.sqlite"), false))
+	previous, err := sql.Open("sqlite3", dsn(filepath.Join(directory, "library.sqlite"), false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,17 +205,17 @@ func TestSchemaTwoUpgradePreservesOldCandidatesAndFreezesNewOutputDescriptor(t *
 		}
 		files[name] = &fstest.MapFile{Data: data}
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, legacy, files)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, previous, files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(`INSERT INTO assets(id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,provenance,state) VALUES('legacy-candidate','primary','tag-files','known-old-key',7,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','image/jpeg',640,480,'upload','candidate')`); err != nil {
+	if _, err := previous.Exec(`INSERT INTO assets(id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,provenance,state) VALUES('v2-candidate','primary','tag-files','known-old-key',7,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','image/jpeg',640,480,'upload','candidate')`); err != nil {
 		t.Fatal(err)
 	}
-	legacy.Close()
+	previous.Close()
 	db, err := Open(ctx, directory)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestSchemaTwoUpgradePreservesOldCandidatesAndFreezesNewOutputDescriptor(t *
 	var kind sql.NullString
 	var ticks sql.NullInt64
 	var key string
-	if err := db.Reader().QueryRow("SELECT object_key,media_kind,duration_ticks FROM assets WHERE id='legacy-candidate'").Scan(&key, &kind, &ticks); err != nil {
+	if err := db.Reader().QueryRow("SELECT object_key,media_kind,duration_ticks FROM assets WHERE id='v2-candidate'").Scan(&key, &kind, &ticks); err != nil {
 		t.Fatal(err)
 	}
 	if key != "known-old-key" || kind.Valid || ticks.Valid {

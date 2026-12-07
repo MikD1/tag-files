@@ -38,10 +38,10 @@ func fixture(t *testing.T) (*store.Store, int64, string) {
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Audio',?,'importing') RETURNING id", store.Timestamp(now)).Scan(&itemID); err != nil {
+		if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Image',?,'importing') RETURNING id", store.Timestamp(now)).Scan(&itemID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,7,?,'audio/flac','legacy','published')", primary, itemID, "primary/"+library.LibraryID+"/"+primary+"/media.flac", strings.Repeat("a", 64)); err != nil {
+		if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','tag-files',?,7,?,'image/png','upload','published')", primary, itemID, "primary/"+library.LibraryID+"/"+primary+"/media.png", strings.Repeat("a", 64)); err != nil {
 			return err
 		}
 		return q.MarkItemReady(ctx, dbgen.MarkItemReadyParams{ID: itemID, PrimaryAssetID: sql.NullString{String: primary, Valid: true}})
@@ -73,8 +73,6 @@ func TestRequestAtomicallyHidesSnapshotsAndQueuesIdempotentDeletion(t *testing.T
 	db, id, primary := fixture(t)
 	var jobID string
 	if err := db.Write(ctx, func(tx *sql.Tx) error {
-		// The fixture uses an historical Audio item, which still has the full
-		// deletion contract even though new uploads only accept image/video.
 		body := fmt.Sprintf(`{"version":1,"itemId":%d,"primaryAssetId":%q,"profile":"poster-v1"}`, id, primary)
 		job, err := dbgen.New(tx).CreateJob(ctx, dbgen.CreateJobParams{ID: domain.NewUUID(), Type: domain.JobPoster, SubjectID: fmt.Sprint(id), DedupeKey: "poster/" + primary + "/poster-v1", PayloadJson: body, NextAttemptAt: store.Timestamp(now), CreatedAt: store.Timestamp(now)})
 		jobID = job.ID
@@ -122,7 +120,7 @@ func TestDeletionRefusesForeignAssetBeyondFirstInventoryPage(t *testing.T) {
 			if i == 101 {
 				library = domain.NewUUID()
 			}
-			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,profile_version,state) VALUES(?,?,'poster','tag-files',?,1,?,'image/jpeg','legacy','legacy-v1','published')", asset, id, "previews/"+library+"/"+asset+"/legacy-v1/poster.jpg", strings.Repeat("a", 64)); err != nil {
+			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,profile_version,state) VALUES(?,?,'poster','tag-files',?,1,?,'image/jpeg','derived','poster-v1','published')", asset, id, "previews/"+library+"/"+asset+"/poster-v1/poster.jpg", strings.Repeat("a", 64)); err != nil {
 				return err
 			}
 		}

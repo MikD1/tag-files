@@ -165,7 +165,7 @@ func TestHTTPCreatesReplaySameBodyAndExposeOperationResults(t *testing.T) {
 	}
 }
 
-func TestHTTPMetadataVersionsBulkRollbackAndLegacyAPIVariants(t *testing.T) {
+func TestHTTPMetadataVersionsBulkRollbackAndCollectionRemoval(t *testing.T) {
 	h := setup(t)
 	seedReady(t, h.s)
 	decode[api.TagCommand](t, h.request("POST", "/api/v1/tags", `{"name":"cat"}`, "Idempotency-Key", firstKey), 201)

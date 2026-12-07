@@ -135,7 +135,7 @@ func TestPosterOwnedImageLostPutPublicationAndOrphanCleanupAcrossRestart(t *test
 			if err := tx.QueryRow("INSERT INTO items(media_kind,uploaded_at_utc,state) VALUES('Image',?,'importing') RETURNING id", store.Timestamp(time.Now())).Scan(&itemID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,rotation,provenance,state,media_kind) VALUES(?,?,'primary','tag-files',?,?,?,'image/png',13,9,0,'legacy','published','Image')", primaryID, itemID, primaryKey, source.Len(), sourceHash); err != nil {
+			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,rotation,provenance,state,media_kind) VALUES(?,?,'primary','tag-files',?,?,?,'image/png',13,9,0,'upload','published','Image')", primaryID, itemID, primaryKey, source.Len(), sourceHash); err != nil {
 				return err
 			}
 			q := dbgen.New(tx)

@@ -151,15 +151,14 @@ type OperationTarget struct {
 }
 
 type SavedSearch struct {
-	ID               int64
-	Name             string
-	QueryText        string
-	LegacySourceText sql.NullString
-	QueryAstJson     string
-	ParserVersion    int64
-	MediaKind        sql.NullString
-	ValidationState  string
-	Version          int64
+	ID              int64
+	Name            string
+	QueryText       string
+	QueryAstJson    string
+	ParserVersion   int64
+	MediaKind       sql.NullString
+	ValidationState string
+	Version         int64
 }
 
 type Tag struct {

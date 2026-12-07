@@ -25,8 +25,6 @@ Edits apply at once, with no undo. Undo for metadata edits and a history of rece
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Operation results are kept for 7 days (`app/internal/operations/commands.go:21`). Items carry versions for `If-Match`.
 
 ## Plan

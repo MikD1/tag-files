@@ -37,14 +37,10 @@ to the installer. Run the installer only for a fresh library.
 
 ## Update
 
-Open the directory containing your installed `compose.yml`. The default
-installer already configures updates. **For a standard older installation** with
-`app` and `storage` using `./data/metadata` and `./data/media`, replace just
-`compose.yml` once with [compose.yml from the stable release](https://github.com/MikD1/tag-files/releases/latest/download/compose.yml).
-Keep `.env`, `secrets/` and `data/` in place. The same step works after a
-completed migration with this layout. If you customized Compose or use Docker
-named volumes, keep your file and copy only the two `image:` lines from the
-release. Legacy MinIO installations use the [migration guide](docs/operations/migration.md).
+The default installation follows the stable release channel. Run the command
+below in the directory containing your installed `compose.yml`. If your
+installation pins image versions, see [Updates](docs/operations/README.md#updates)
+for switching to the stable channel or updating a pinned installation.
 
 ```sh
 docker compose stop && docker compose pull && docker compose up -d
@@ -96,7 +92,6 @@ keep the containers available for the backup tool.
 - [Architecture](docs/architecture/README.md): C4 views, data model, media pipeline, decisions
 - [Operations](docs/operations/README.md): installation, configuration, updates, backup/restore, releases
 - [Development and checks](docs/operations/development.md)
-- [Data migration](docs/operations/migration.md)
 - [HTTP API contract](api/openapi.yaml)
 - [Agent guide](AGENTS.md)
 - [Backlog](backlog/): tasks, one file each

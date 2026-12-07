@@ -360,7 +360,7 @@ class SafetyTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 module.main()
 
-    def test_legacy_named_volume_backup_keeps_volume_mounts(self):
+    def test_named_volume_backup_keeps_volume_mounts(self):
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             deployment = root / "deployment"

@@ -5,7 +5,7 @@ test('library pagination, invalid query, row selection and Cancel preserve real 
  await expect(page.locator('.media-card')).toHaveCount(300);
  await expect(page.getByText('324 items',{exact:true})).toBeVisible();
  await page.screenshot({path:testInfo.outputPath('library-grid.png')});
- await expect(page.getByText('Legacy text stays private')).toHaveCount(0);
+ await expect(page.getByText('Fixture description')).toHaveCount(0);
  await page.getByRole('button',{name:'Next',exact:true}).click();
  await expect(page).toHaveURL(/page=2/);
  const firstCard=page.locator('.media-card a').first();

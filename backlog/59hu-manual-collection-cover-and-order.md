@@ -25,8 +25,6 @@ A collection's cover is always the poster of its oldest ready item, and its item
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Cover query: `app/internal/store/queries/organization.sql:37-44`.
 - Needs an additive migration and API changes.
 - Docs: `docs/product/README.md` and `docs/architecture/data-model.md`.

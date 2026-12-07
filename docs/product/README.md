@@ -39,9 +39,8 @@ Similar uses `/items/{id}/similar`.
 
 ## Items
 
-- An item has a kind (Image or Video for uploads; migrated items may also be
-  Unknown, Text or Audio), tags, at most one collection, a favorite flag, a view
-  count and, for video, a duration.
+- Each item has a media kind, tags, at most one collection, a favorite flag and
+  a view count. Videos can also have a duration.
 - Only the tag set and the collection can be edited. The editor picks existing
   tags. Saving checks the item version; a stale edit is refused and must be
   reloaded.

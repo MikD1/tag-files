@@ -25,8 +25,6 @@ Deleting an item is permanent. A trash with a restore period was deferred; it wo
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Decision: `docs/architecture/decisions.md` (2026-11-14). Deletion flow: `app/internal/deletion/command.go`.
 - Needs a brainstorm and a new decision entry.
 

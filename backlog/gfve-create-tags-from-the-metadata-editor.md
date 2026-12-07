@@ -25,8 +25,6 @@ The tag editor picks existing tags only; new tags are created on the Tags page. 
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - `POST /api/v1/tags` exists. Names may repeat, so the editor must handle a typed name that already exists: pick the existing tag or create another one.
 - Docs: `docs/product/README.md`.
 

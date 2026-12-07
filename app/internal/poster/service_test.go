@@ -58,7 +58,7 @@ func fixture(t *testing.T, source []byte) (*store.Store, dbgen.Job, dbgen.Asset)
 			return err
 		}
 		id := domain.NewUUID()
-		_, err = tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,rotation,provenance,state,media_kind) VALUES(?,?,'primary','tag-files',?,?,?,'image/png',64,48,0,'legacy','published','Image')", id, itemID, "primary/"+library.LibraryID+"/"+id+"/media.png", len(source), digest(source))
+		_, err = tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,width,height,rotation,provenance,state,media_kind) VALUES(?,?,'primary','tag-files',?,?,?,'image/png',64,48,0,'upload','published','Image')", id, itemID, "primary/"+library.LibraryID+"/"+id+"/media.png", len(source), digest(source))
 		if err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func TestPosterPublicationRollsBackIfCleanupCommitFails(t *testing.T) {
 	}
 }
 
-func TestCandidatePersistsImmutableBytesAndIndependentCleanupForLegacyItem(t *testing.T) {
+func TestCandidatePersistsImmutableBytesAndIndependentCleanup(t *testing.T) {
 	db, job, primary := fixture(t, []byte("source"))
 	s := service(t, db, &peer{})
 	a, err := s.NewCandidate(testContext, job, posterOutput(), testTime)

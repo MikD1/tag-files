@@ -69,7 +69,7 @@ class HostDataIntegration(unittest.TestCase):
     def test_installer_recreate_backup_update_and_restore_preserve_host_library(self):
         app = os.environ.get('TAG_FILES_APP_IMAGE', 'tag-files-app:local')
         storage = os.environ.get('TAG_FILES_STORAGE_IMAGE', 'tag-files-storage:local-check')
-        legacy_storage = os.environ.get('TAG_FILES_DESKTOP_V2_IMAGE')
+        format2_storage = os.environ.get('TAG_FILES_DESKTOP_V2_IMAGE')
         tool = os.environ.get('TAG_FILES_BACKUP_IMAGE', 'tag-files-cold-backup:local-drill')
         project = 'tag-files-host-data-' + uuid.uuid4().hex[:10]
         with socket.socket() as sock:
@@ -113,7 +113,7 @@ class HostDataIntegration(unittest.TestCase):
             current = deployment
             try:
                 run(['sh', ROOT / 'scripts/setup.sh', '--version', 'v0.1.2', '--skip-pull',
-                     '--app-image', app, '--storage-image', legacy_storage or storage, '--project', project,
+                     '--app-image', app, '--storage-image', format2_storage or storage, '--project', project,
                      '--port', port, '--directory', deployment])
                 for name in ('data', 'data/metadata', 'data/media', 'scratch'):
                     info = (deployment / name).stat()
@@ -174,14 +174,14 @@ class HostDataIntegration(unittest.TestCase):
                     for entry in old_root.iterdir():
                         entry.rename(media / entry.name)
 
-                if legacy_storage:
+                if format2_storage:
                     old_marker = json.loads(marker.read_bytes())
                     self.assertEqual(old_marker['formatVersion'], 2)
                     change_root_inode(deployment)
                     run(['docker', 'compose', 'start', 'storage'], deployment)
                     deadline = time.monotonic() + 30
                     while 'different physical volume root' not in run(['docker', 'compose', 'logs', 'storage'], deployment):
-                        self.assertLess(time.monotonic(), deadline, 'legacy storage did not reject the changed fingerprint')
+                        self.assertLess(time.monotonic(), deadline, 'format 2 storage did not reject the changed fingerprint')
                         time.sleep(0.25)
 
                 # Unrelated host files must not be traversed as configuration.
@@ -192,7 +192,7 @@ class HostDataIntegration(unittest.TestCase):
                      '--backup-tool-image', tool, '--backup-destination', work / 'backups',
                      '--backup-generation', 'before-update'])
                 ready()
-                if legacy_storage:
+                if format2_storage:
                     upgraded = marker.read_bytes()
                     state = json.loads(upgraded)
                     self.assertEqual(state['formatVersion'], 3)
@@ -233,7 +233,7 @@ class HostDataIntegration(unittest.TestCase):
                 library_id = request('/api/v1/system/status')['libraryId']
                 restored_marker = restored / 'data/media/.tag-files-storage.json'
                 restored_state = json.loads(restored_marker.read_bytes())
-                if legacy_storage:
+                if format2_storage:
                     self.assertEqual(restored_state['formatVersion'], 2)
                     change_root_inode(restored)
                 self.pull_new_pair(restored, work, run, {'app': app, 'storage': storage})

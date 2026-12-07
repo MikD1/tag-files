@@ -25,8 +25,6 @@ Selection in list view covers only the current page of 24 items. Selecting every
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - Today bulk edits accept at most 500 items.
 - Navigation contexts already snapshot up to 20,000 ordered IDs (`app/internal/navigation`); a selection could be a server-side snapshot of the query.
 - Works best with `zvdf` (Bulk add and remove tags).

@@ -520,7 +520,6 @@ components:
         id: {$ref: '#/components/schemas/EntityId'}
         name: {type: string}
         queryText: {type: string}
-        legacySourceText: {type: string}
         queryAst: {$ref: '#/components/schemas/QueryAST'}
         displayTerms: {type: array, items: {$ref: '#/components/schemas/DisplayTerm'}}
         parserVersion: {type: integer}

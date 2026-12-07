@@ -25,8 +25,6 @@ Uploads resume automatically after a reload or restart, but there are no control
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - State machine: `web/src/uploads/coordinator.ts`. Server sessions never expire, and technical resume already exists.
 - Docs: `docs/product/README.md` Uploads.
 

@@ -119,9 +119,6 @@ func savedDTO(ctx context.Context, q *dbgen.Queries, row dbgen.SavedSearch) (api
 	if row.MediaKind.Valid {
 		result.MediaKind = null(ptr(api.SavedSearchMediaKind(row.MediaKind.String)))
 	}
-	if row.LegacySourceText.Valid {
-		result.LegacySourceText = &row.LegacySourceText.String
-	}
 	if err := json.Unmarshal([]byte(row.QueryAstJson), &result.QueryAst); err != nil {
 		return result, err
 	}

@@ -236,15 +236,15 @@ func TestIncompatibleLibraryIsRejectedWithoutDatabaseWrites(t *testing.T) {
 			}
 		})
 	}
-	t.Run("legacy schema", func(t *testing.T) {
+	t.Run("unrelated database", func(t *testing.T) {
 		dir := t.TempDir()
 		db, _ := sql.Open("sqlite3", filepath.Join(dir, "library.sqlite"))
-		if _, err := db.Exec(`CREATE TABLE LibraryItems(Id INTEGER PRIMARY KEY)`); err != nil {
+		if _, err := db.Exec(`CREATE TABLE notes(id INTEGER PRIMARY KEY)`); err != nil {
 			t.Fatal(err)
 		}
 		db.Close()
 		if _, err := Open(ctx, dir); !errors.Is(err, ErrIncompatibleLibrary) {
-			t.Fatalf("legacy accepted: %v", err)
+			t.Fatalf("unrelated schema accepted: %v", err)
 		}
 	})
 }

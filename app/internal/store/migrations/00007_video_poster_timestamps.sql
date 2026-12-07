@@ -2,7 +2,7 @@
 -- The previous video filter could publish its white background before the
 -- first decoded frame. Retire only app-derived v1 video posters, retaining
 -- their immutable bytes and ownership. Normal leased work publishes a fresh
--- verified asset; legacy posters and all primary/user metadata remain intact.
+-- verified asset.
 CREATE TEMP TABLE video_poster_timestamp_repairs AS
 SELECT a.id AS asset_id,i.id AS item_id,i.primary_asset_id
 FROM assets a JOIN items i ON i.id=a.item_id

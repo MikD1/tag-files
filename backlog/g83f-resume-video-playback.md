@@ -25,8 +25,6 @@ Videos always start from the beginning. Remembering the position and continuing 
 
 ## Spec
 
-Source: deferred list in the historical rewrite docs (`docs/rewrite/06-product-questions.md` "Separate backlog", `05-ux-ui-audit.md`, `07-delivery-and-acceptance.md`; removed in commit 203ce73).
-
 - The viewer is in `web/src/viewer/`. Could be browser-local (localStorage, like `preferences.ts`) with no server change.
 
 ## Plan
