@@ -8,9 +8,9 @@ describe('public library URLs',()=>{
   expect(apiFilter(state)).toMatchObject({q:'Кот && !dog',collectionId:7,page:3,pageSize:300,seed:'stable'});
   expect(apiFilter(state)).not.toHaveProperty('kind');
  });
- it('does not silently round unsafe IDs/pages or mix saved expressions with query/kind',()=>{
-  const state=readLibrary(new URL('http://local/library?page=9007199254740992&collectionId=1e3&savedSearchId=5&q=cat&photos=1&videos=0'));
-  expect(state.page).toBe(1);expect(state.collectionId).toBeUndefined();expect(apiFilter(state)).toMatchObject({savedSearchId:5});
+ it('does not silently round unsafe IDs/pages or mix category filters with query/kind',()=>{
+  const state=readLibrary(new URL('http://local/library?page=9007199254740992&collectionId=1e3&categoryId=5&q=cat&photos=1&videos=0'));
+  expect(state.page).toBe(1);expect(state.collectionId).toBeUndefined();expect(apiFilter(state)).toMatchObject({categoryId:5});
   expect(apiFilter(state)).not.toHaveProperty('q');expect(apiFilter(state)).not.toHaveProperty('kind');
  });
  it('restricts Back to local app paths and builds one canonical viewer route',()=>{

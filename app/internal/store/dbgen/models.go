@@ -32,6 +32,17 @@ type Asset struct {
 	DurationTicks   sql.NullInt64
 }
 
+type Category struct {
+	ID              int64
+	Name            string
+	QueryText       string
+	QueryAstJson    string
+	ParserVersion   int64
+	MediaKind       sql.NullString
+	ValidationState string
+	Version         int64
+}
+
 type CleanupReceipt struct {
 	ID             string
 	Reason         string
@@ -148,17 +159,6 @@ type OperationTarget struct {
 	OperationID string
 	TargetKind  string
 	TargetID    string
-}
-
-type SavedSearch struct {
-	ID              int64
-	Name            string
-	QueryText       string
-	QueryAstJson    string
-	ParserVersion   int64
-	MediaKind       sql.NullString
-	ValidationState string
-	Version         int64
 }
 
 type Tag struct {

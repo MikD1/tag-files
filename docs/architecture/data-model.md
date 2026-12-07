@@ -1,7 +1,7 @@
 # Data model
 
 SQLite schema from the Goose migrations in `app/internal/store/migrations/`
-(schema version 8). Static queries live in `app/internal/store/queries/`.
+(schema version 9). Static queries live in `app/internal/store/queries/`.
 
 ## Catalog
 
@@ -37,7 +37,7 @@ erDiagram
         integer id PK
         string name
     }
-    SAVED_SEARCHES {
+    CATEGORIES {
         integer id PK
         string query_text
         string query_ast_json
@@ -86,7 +86,7 @@ erDiagram
 
 `JOBS`, `CLEANUP_RECEIPTS`, `OBJECT_WRITE_INTENTS` and `OPERATION_TARGETS` refer
 to uploads, items, assets and jobs by ID without foreign keys, so obligations
-outlive the rows that created them. Saved searches bind to tags by ID inside
+outlive the rows that created them. Categories bind to tags by ID inside
 their AST JSON; navigation contexts hold ordered item IDs.
 
 | Entity | Meaning |
@@ -95,7 +95,7 @@ their AST JSON; navigation contexts hold ordered item IDs.
 | `tags` | Label identified by integer ID. Names are case sensitive (`COLLATE BINARY`), not normalized and may repeat. |
 | `item_tags` | Item–tag membership; cascades from both sides. |
 | `collections` | Named group of items. Deleting one clears item and pending-upload memberships and keeps the items. |
-| `saved_searches` | Categories in the UI: name, query text, versioned AST bound to tag IDs, optional media kind, validation state `valid`/`unresolved`/`needs_review`. |
+| `categories` | Name, query text, versioned AST bound to tag IDs, optional media kind, validation state `valid`/`unresolved`/`needs_review`. |
 | `assets` | Immutable byte descriptor (UUID by code): role `primary` or `poster`, bucket/key, size, SHA-256, content type, dimensions, rotation, state `candidate`/`verified`/`published`/`missing`. Candidates have no item yet. Triggers protect bytes, descriptors and ready primaries. |
 | `view_events` | Client event IDs that deduplicate view counts. |
 | `upload_sessions` | Unfinished or failed upload: client file identity, expected size, part size/count, private incoming key and multipart upload, frozen completion manifest, state, generation. Ready and canceled uploads delete their session. |
@@ -112,5 +112,5 @@ their AST JSON; navigation contexts hold ordered item IDs.
 Tag names are 1–50 Unicode letters, decimal digits or hyphens from the Basic
 Multilingual Plane. A search term binds to every tag with its name. Renaming a
 tag keeps those bindings and re-renders stored query text; creating a tag binds
-it to matching terms; editing query text binds its terms again. Searches in
+it to matching terms; editing query text binds its terms again. Categories in
 `needs_review` are left unchanged.

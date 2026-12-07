@@ -13,12 +13,12 @@ import (
 )
 
 func (s *server) CreateNavigationContext(ctx context.Context, r api.CreateNavigationContextRequestObject) (api.CreateNavigationContextResponseObject, error) {
-	if r.Body.SavedSearchId != nil && (r.Body.Q != nil || r.Body.Kind != nil) {
-		return nil, &protocolError{400, "filter_source_conflict", "Choose a saved search or query and kind"}
+	if r.Body.CategoryId != nil && (r.Body.Q != nil || r.Body.Kind != nil) {
+		return nil, &protocolError{400, "filter_source_conflict", "Choose a category or query and kind"}
 	}
 	return s.command(ctx, r.Params.IdempotencyKey, r.Body, func(tx *sql.Tx) (response, error) {
 		p := r.Body
-		created, err := navigation.Create(ctx, tx, navigation.Input{Origin: p.Origin, OrderedIDs: p.OrderedIds, Options: catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.SavedSearchId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Seed: value(p.Seed)}}, s.now())
+		created, err := navigation.Create(ctx, tx, navigation.Input{Origin: p.Origin, OrderedIDs: p.OrderedIds, Options: catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.CategoryId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Seed: value(p.Seed)}}, s.now())
 		if err != nil {
 			return response{}, err
 		}

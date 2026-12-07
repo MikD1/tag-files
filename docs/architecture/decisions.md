@@ -58,7 +58,7 @@ In the context of a single-user library, we decided that deleting an item remove
 
 ## 2026-11-14 Tags are identified by ID
 
-Names are case sensitive and can repeat. Links and saved searches use integer
+Names are case sensitive and can repeat. Links and categories use integer
 tag IDs so renaming a tag preserves an item's tags and a category's meaning.
 A query term matches every tag with the exact name.
 

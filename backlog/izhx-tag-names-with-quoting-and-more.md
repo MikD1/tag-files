@@ -25,7 +25,7 @@ Tag names allow only letters, digits and hyphens, and the search language has no
 
 ## Spec
 
-- Parser: `app/internal/search/parser.go:53-78`. Needs a parser version bump, and saved searches store `parser_version`, so plan how existing categories upgrade.
+- Parser: `app/internal/search/parser.go:53-78`. Needs a parser version bump, and categories store `parser_version`, so plan how existing categories upgrade.
 - Docs: `docs/product/search.md`.
 
 ## Plan

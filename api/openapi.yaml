@@ -11,7 +11,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/Query'}
         - {$ref: '#/components/parameters/Kind'}
-        - {$ref: '#/components/parameters/SavedSearchId'}
+        - {$ref: '#/components/parameters/CategoryId'}
         - {$ref: '#/components/parameters/CollectionId'}
         - {$ref: '#/components/parameters/Sort'}
         - {$ref: '#/components/parameters/Page'}
@@ -128,40 +128,40 @@ paths:
       responses:
         '200': {description: Global counts grouped by exact name, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TagStatistic'}}}}}
         default: {$ref: '#/components/responses/Problem'}
-  /api/v1/saved-searches:
+  /api/v1/categories:
     get:
       tags: [organization]
-      operationId: listSavedSearches
+      operationId: listCategories
       responses:
-        '200': {description: Complete saved-search directory, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SavedSearch'}}}}}
+        '200': {description: Complete category directory, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Category'}}}}}
         default: {$ref: '#/components/responses/Problem'}
     post:
       tags: [organization]
-      operationId: createSavedSearch
+      operationId: createCategory
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NewSavedSearch'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NewCategory'}}}}
       responses:
-        '201': {description: Created bound query, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/SavedSearchCommand'}}}}
+        '201': {description: Created category, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryCommand'}}}}
         default: {$ref: '#/components/responses/Problem'}
-  /api/v1/saved-searches/{id}:
+  /api/v1/categories/{id}:
     parameters: [{$ref: '#/components/parameters/EntityId'}]
     get:
       tags: [organization]
-      operationId: getSavedSearch
+      operationId: getCategory
       responses:
-        '200': {description: Bound query, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/SavedSearch'}}}}
+        '200': {description: Category, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/Category'}}}}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       tags: [organization]
-      operationId: patchSavedSearch
+      operationId: patchCategory
       parameters: [{$ref: '#/components/parameters/IfMatch'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SavedSearchPatch'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryPatch'}}}}
       responses:
-        '200': {description: Name-only update preserves AST; text update rebinds, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/SavedSearch'}}}}
+        '200': {description: Name-only update preserves AST; text update rebinds, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/Category'}}}}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       tags: [organization]
-      operationId: deleteSavedSearch
+      operationId: deleteCategory
       parameters: [{$ref: '#/components/parameters/IfMatch'}]
       responses:
         '204': {description: Query removed; items unchanged}
@@ -365,7 +365,7 @@ components:
     IfMatch: {name: If-Match, in: header, required: true, schema: {type: string, pattern: '^"[1-9][0-9]*"$'}}
     Query: {name: q, in: query, schema: {type: string, maxLength: 4096}}
     Kind: {name: kind, in: query, schema: {$ref: '#/components/schemas/MediaKind'}}
-    SavedSearchId: {name: savedSearchId, in: query, schema: {$ref: '#/components/schemas/EntityId'}}
+    CategoryId: {name: categoryId, in: query, schema: {$ref: '#/components/schemas/EntityId'}}
     CollectionId: {name: collectionId, in: query, schema: {$ref: '#/components/schemas/EntityId'}}
     Sort: {name: sort, in: query, schema: {$ref: '#/components/schemas/Sort'}}
     Page: {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 45035996273704, default: 1}}
@@ -512,7 +512,7 @@ components:
         tagId: {$ref: '#/components/schemas/EntityId'}
         currentName: {type: string}
         sourceName: {type: string}
-    SavedSearch:
+    Category:
       type: object
       additionalProperties: false
       required: [id, name, queryText, queryAst, displayTerms, parserVersion, validationState, mediaKind, version]
@@ -526,7 +526,7 @@ components:
         validationState: {type: string, enum: [valid, unresolved, needs_review]}
         mediaKind: {type: string, enum: [Unknown, Text, Image, Video, Audio], nullable: true}
         version: {$ref: '#/components/schemas/Version'}
-    NewSavedSearch:
+    NewCategory:
       type: object
       additionalProperties: false
       required: [name, queryText]
@@ -534,7 +534,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 200}
         queryText: {type: string, maxLength: 4096}
         mediaKind: {type: string, enum: [Unknown, Text, Image, Video, Audio], nullable: true}
-    SavedSearchPatch:
+    CategoryPatch:
       type: object
       additionalProperties: false
       minProperties: 1
@@ -556,13 +556,13 @@ components:
       properties:
         operationId: {$ref: '#/components/schemas/UUID'}
         resource: {$ref: '#/components/schemas/Collection'}
-    SavedSearchCommand:
+    CategoryCommand:
       type: object
       additionalProperties: false
       required: [operationId, resource]
       properties:
         operationId: {$ref: '#/components/schemas/UUID'}
-        resource: {$ref: '#/components/schemas/SavedSearch'}
+        resource: {$ref: '#/components/schemas/Category'}
     BulkCommand:
       type: object
       additionalProperties: false
@@ -578,7 +578,7 @@ components:
         origin: {type: string, maxLength: 65536, description: Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query.}
         q: {type: string, maxLength: 4096}
         kind: {$ref: '#/components/schemas/MediaKind'}
-        savedSearchId: {$ref: '#/components/schemas/EntityId'}
+        categoryId: {$ref: '#/components/schemas/EntityId'}
         collectionId: {$ref: '#/components/schemas/EntityId'}
         sort: {$ref: '#/components/schemas/Sort'}
         seed: {type: string, maxLength: 128}
@@ -600,8 +600,8 @@ components:
         route: {type: string}
         q: {type: string}
         kind: {$ref: '#/components/schemas/MediaKind'}
-        savedSearchId: {$ref: '#/components/schemas/EntityId'}
-        savedSearchVersion: {$ref: '#/components/schemas/Version'}
+        categoryId: {$ref: '#/components/schemas/EntityId'}
+        categoryVersion: {$ref: '#/components/schemas/Version'}
         queryAst: {$ref: '#/components/schemas/QueryAST'}
         collectionId: {$ref: '#/components/schemas/EntityId'}
         sort: {$ref: '#/components/schemas/Sort'}

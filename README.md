@@ -1,6 +1,6 @@
 # Tag Files
 
-A local photo and video library with tag search, collections, saved searches,
+A local photo and video library with tag search, collections, categories,
 favorites, and a browser viewer. Resumable uploads, media processing, and
 background cleanup run in a Go application; SQLite stores metadata and a private
 SeaweedFS service stores media.
@@ -58,7 +58,7 @@ when using Docker Desktop:
 
 | Host path | Contents |
 | --- | --- |
-| `$HOME/tag-files/data/metadata/` | SQLite database `library.sqlite`, its journal files, metadata, tags, collections, saved searches, and jobs |
+| `$HOME/tag-files/data/metadata/` | SQLite database `library.sqlite`, its journal files, metadata, tags, collections, categories, and jobs |
 | `$HOME/tag-files/data/media/` | Media originals, processed media, previews, and SeaweedFS storage metadata; this directory holds most of the library's bytes |
 | `$HOME/tag-files/scratch/` | Disposable media-processing workspace |
 | `$HOME/tag-files/secrets/` | Private storage credentials |

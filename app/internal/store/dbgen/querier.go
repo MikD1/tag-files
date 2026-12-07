@@ -38,6 +38,7 @@ type Querier interface {
 	CountUploadCompleteIntents(ctx context.Context, targetID string) (int64, error)
 	CountUploadCreateIntents(ctx context.Context, targetID string) (int64, error)
 	CountWritesForKey(ctx context.Context, objectKey string) (int64, error)
+	CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error)
 	CreateCleanupReceipt(ctx context.Context, arg CreateCleanupReceiptParams) (CleanupReceipt, error)
 	CreateCollection(ctx context.Context, name string) (Collection, error)
 	CreateDeletionReceipt(ctx context.Context, arg CreateDeletionReceiptParams) (CleanupReceipt, error)
@@ -49,17 +50,16 @@ type Querier interface {
 	CreatePosterCandidateReceipt(ctx context.Context, arg CreatePosterCandidateReceiptParams) (CleanupReceipt, error)
 	CreatePrimaryCandidate(ctx context.Context, arg CreatePrimaryCandidateParams) (Asset, error)
 	CreatePublishedItem(ctx context.Context, arg CreatePublishedItemParams) (Item, error)
-	CreateSavedSearch(ctx context.Context, arg CreateSavedSearchParams) (SavedSearch, error)
 	CreateTag(ctx context.Context, name string) (Tag, error)
 	CreateUploadSession(ctx context.Context, arg CreateUploadSessionParams) (UploadSession, error)
 	DeleteCancelledAsset(ctx context.Context, arg DeleteCancelledAssetParams) error
+	DeleteCategory(ctx context.Context, arg DeleteCategoryParams) (int64, error)
 	DeleteCleanupReceipt(ctx context.Context, id string) error
 	DeleteCollection(ctx context.Context, arg DeleteCollectionParams) (int64, error)
 	DeleteItemPosterJobs(ctx context.Context, subjectID string) error
 	DeleteLeasedJob(ctx context.Context, arg DeleteLeasedJobParams) (int64, error)
 	DeleteOrphanPoster(ctx context.Context, id string) (int64, error)
 	DeleteReceiptJob(ctx context.Context, subjectID string) error
-	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
 	DeleteSettledObjectWrite(ctx context.Context, arg DeleteSettledObjectWriteParams) (int64, error)
 	DeleteTombstonedItem(ctx context.Context, id int64) (int64, error)
 	DeleteUploadIngestJobs(ctx context.Context, subjectID string) error
@@ -73,6 +73,7 @@ type Querier interface {
 	FindPosterJob(ctx context.Context, dedupeKey string) (Job, error)
 	FindReadyItemByUpload(ctx context.Context, uploadID sql.NullString) (Item, error)
 	FreezeUploadManifest(ctx context.Context, arg FreezeUploadManifestParams) error
+	GetCategory(ctx context.Context, id int64) (Category, error)
 	GetCleanupAsset(ctx context.Context, id string) (Asset, error)
 	GetCleanupJob(ctx context.Context, dedupeKey string) (Job, error)
 	GetCleanupReceipt(ctx context.Context, id string) (CleanupReceipt, error)
@@ -93,7 +94,6 @@ type Querier interface {
 	GetObjectWriteIntent(ctx context.Context, id string) (ObjectWriteIntent, error)
 	GetOperation(ctx context.Context, operationID string) (OperationResult, error)
 	GetPublishedPoster(ctx context.Context, arg GetPublishedPosterParams) (Asset, error)
-	GetSavedSearch(ctx context.Context, id int64) (SavedSearch, error)
 	GetTag(ctx context.Context, id int64) (Tag, error)
 	GetUploadPart(ctx context.Context, arg GetUploadPartParams) (UploadPart, error)
 	GetUploadSession(ctx context.Context, id string) (UploadSession, error)
@@ -103,6 +103,7 @@ type Querier interface {
 	InsertViewEvent(ctx context.Context, arg InsertViewEventParams) (int64, error)
 	ListCapacityPosters(ctx context.Context, arg ListCapacityPostersParams) ([]Job, error)
 	ListCapacitySessions(ctx context.Context, arg ListCapacitySessionsParams) ([]ListCapacitySessionsRow, error)
+	ListCategories(ctx context.Context) ([]Category, error)
 	ListCollections(ctx context.Context) ([]ListCollectionsRow, error)
 	ListDeletionAssets(ctx context.Context, arg ListDeletionAssetsParams) ([]DeletionAsset, error)
 	ListItemPosterJobs(ctx context.Context, subjectID string) ([]Job, error)
@@ -110,7 +111,6 @@ type Querier interface {
 	ListLiveItemIDs(ctx context.Context, jsonEach interface{}) ([]int64, error)
 	ListObjectWriteIntents(ctx context.Context, arg ListObjectWriteIntentsParams) ([]ObjectWriteIntent, error)
 	ListObjectWritesForKey(ctx context.Context, arg ListObjectWritesForKeyParams) ([]ObjectWriteIntent, error)
-	ListSavedSearches(ctx context.Context) ([]SavedSearch, error)
 	ListTags(ctx context.Context) ([]Tag, error)
 	ListUnpublishedUploadAssets(ctx context.Context, uploadID sql.NullString) ([]Asset, error)
 	ListUploadParts(ctx context.Context, sessionID string) ([]UploadPart, error)
@@ -143,7 +143,7 @@ type Querier interface {
 	SnapshotDeletionAssets(ctx context.Context, arg SnapshotDeletionAssetsParams) error
 	SnapshotDeletionIncoming(ctx context.Context, arg SnapshotDeletionIncomingParams) error
 	TombstoneItem(ctx context.Context, arg TombstoneItemParams) (int64, error)
-	UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchParams) (SavedSearch, error)
+	UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error)
 }
 
 var _ Querier = (*Queries)(nil)

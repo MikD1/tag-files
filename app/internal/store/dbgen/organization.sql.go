@@ -28,23 +28,12 @@ func (q *Queries) ClearCollectionUploads(ctx context.Context, collectionID sql.N
 	return err
 }
 
-const createCollection = `-- name: CreateCollection :one
-INSERT INTO collections(name) VALUES(?) RETURNING id, name, version
-`
-
-func (q *Queries) CreateCollection(ctx context.Context, name string) (Collection, error) {
-	row := q.db.QueryRowContext(ctx, createCollection, name)
-	var i Collection
-	err := row.Scan(&i.ID, &i.Name, &i.Version)
-	return i, err
-}
-
-const createSavedSearch = `-- name: CreateSavedSearch :one
-INSERT INTO saved_searches(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
+const createCategory = `-- name: CreateCategory :one
+INSERT INTO categories(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
 VALUES(?,?,?,?,?,?) RETURNING id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version
 `
 
-type CreateSavedSearchParams struct {
+type CreateCategoryParams struct {
 	Name            string
 	QueryText       string
 	QueryAstJson    string
@@ -53,8 +42,8 @@ type CreateSavedSearchParams struct {
 	ValidationState string
 }
 
-func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchParams) (SavedSearch, error) {
-	row := q.db.QueryRowContext(ctx, createSavedSearch,
+func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error) {
+	row := q.db.QueryRowContext(ctx, createCategory,
 		arg.Name,
 		arg.QueryText,
 		arg.QueryAstJson,
@@ -62,7 +51,7 @@ func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchPa
 		arg.MediaKind,
 		arg.ValidationState,
 	)
-	var i SavedSearch
+	var i Category
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -76,6 +65,17 @@ func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchPa
 	return i, err
 }
 
+const createCollection = `-- name: CreateCollection :one
+INSERT INTO collections(name) VALUES(?) RETURNING id, name, version
+`
+
+func (q *Queries) CreateCollection(ctx context.Context, name string) (Collection, error) {
+	row := q.db.QueryRowContext(ctx, createCollection, name)
+	var i Collection
+	err := row.Scan(&i.ID, &i.Name, &i.Version)
+	return i, err
+}
+
 const createTag = `-- name: CreateTag :one
 INSERT INTO tags(name) VALUES(?) RETURNING id, name, version
 `
@@ -85,6 +85,23 @@ func (q *Queries) CreateTag(ctx context.Context, name string) (Tag, error) {
 	var i Tag
 	err := row.Scan(&i.ID, &i.Name, &i.Version)
 	return i, err
+}
+
+const deleteCategory = `-- name: DeleteCategory :execrows
+DELETE FROM categories WHERE id=? AND version=?
+`
+
+type DeleteCategoryParams struct {
+	ID      int64
+	Version int64
+}
+
+func (q *Queries) DeleteCategory(ctx context.Context, arg DeleteCategoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCategory, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteCollection = `-- name: DeleteCollection :execrows
@@ -104,21 +121,24 @@ func (q *Queries) DeleteCollection(ctx context.Context, arg DeleteCollectionPara
 	return result.RowsAffected()
 }
 
-const deleteSavedSearch = `-- name: DeleteSavedSearch :execrows
-DELETE FROM saved_searches WHERE id=? AND version=?
+const getCategory = `-- name: GetCategory :one
+SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM categories WHERE id=?
 `
 
-type DeleteSavedSearchParams struct {
-	ID      int64
-	Version int64
-}
-
-func (q *Queries) DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSavedSearch, arg.ID, arg.Version)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
+	row := q.db.QueryRowContext(ctx, getCategory, id)
+	var i Category
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.QueryText,
+		&i.QueryAstJson,
+		&i.ParserVersion,
+		&i.MediaKind,
+		&i.ValidationState,
+		&i.Version,
+	)
+	return i, err
 }
 
 const getCollection = `-- name: GetCollection :one
@@ -158,26 +178,6 @@ func (q *Queries) GetCollectionSummary(ctx context.Context, id int64) (GetCollec
 		&i.Version,
 		&i.ItemCount,
 		&i.CoverAssetID,
-	)
-	return i, err
-}
-
-const getSavedSearch = `-- name: GetSavedSearch :one
-SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches WHERE id=?
-`
-
-func (q *Queries) GetSavedSearch(ctx context.Context, id int64) (SavedSearch, error) {
-	row := q.db.QueryRowContext(ctx, getSavedSearch, id)
-	var i SavedSearch
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.QueryText,
-		&i.QueryAstJson,
-		&i.ParserVersion,
-		&i.MediaKind,
-		&i.ValidationState,
-		&i.Version,
 	)
 	return i, err
 }
@@ -228,6 +228,42 @@ func (q *Queries) GlobalTagStatistics(ctx context.Context) ([]GlobalTagStatistic
 	return items, nil
 }
 
+const listCategories = `-- name: ListCategories :many
+SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM categories ORDER BY name COLLATE BINARY,id
+`
+
+func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
+	rows, err := q.db.QueryContext(ctx, listCategories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Category{}
+	for rows.Next() {
+		var i Category
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.QueryText,
+			&i.QueryAstJson,
+			&i.ParserVersion,
+			&i.MediaKind,
+			&i.ValidationState,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCollections = `-- name: ListCollections :many
 SELECT c.id, c.name, c.version,COUNT(i.id) AS item_count,
  (SELECT a.id FROM items oldest LEFT JOIN assets a ON a.item_id=oldest.id
@@ -261,42 +297,6 @@ func (q *Queries) ListCollections(ctx context.Context) ([]ListCollectionsRow, er
 			&i.Version,
 			&i.ItemCount,
 			&i.CoverAssetID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSavedSearches = `-- name: ListSavedSearches :many
-SELECT id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version FROM saved_searches ORDER BY name COLLATE BINARY,id
-`
-
-func (q *Queries) ListSavedSearches(ctx context.Context) ([]SavedSearch, error) {
-	rows, err := q.db.QueryContext(ctx, listSavedSearches)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SavedSearch{}
-	for rows.Next() {
-		var i SavedSearch
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.QueryText,
-			&i.QueryAstJson,
-			&i.ParserVersion,
-			&i.MediaKind,
-			&i.ValidationState,
-			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -372,13 +372,13 @@ func (q *Queries) RenameTag(ctx context.Context, arg RenameTagParams) (Tag, erro
 	return i, err
 }
 
-const updateSavedSearch = `-- name: UpdateSavedSearch :one
-UPDATE saved_searches SET name=?,query_text=?,query_ast_json=?,parser_version=?,
+const updateCategory = `-- name: UpdateCategory :one
+UPDATE categories SET name=?,query_text=?,query_ast_json=?,parser_version=?,
     media_kind=?,validation_state=?,version=version+1
 WHERE id=? AND version=? RETURNING id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version
 `
 
-type UpdateSavedSearchParams struct {
+type UpdateCategoryParams struct {
 	Name            string
 	QueryText       string
 	QueryAstJson    string
@@ -389,8 +389,8 @@ type UpdateSavedSearchParams struct {
 	Version         int64
 }
 
-func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchParams) (SavedSearch, error) {
-	row := q.db.QueryRowContext(ctx, updateSavedSearch,
+func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error) {
+	row := q.db.QueryRowContext(ctx, updateCategory,
 		arg.Name,
 		arg.QueryText,
 		arg.QueryAstJson,
@@ -400,7 +400,7 @@ func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchPa
 		arg.ID,
 		arg.Version,
 	)
-	var i SavedSearch
+	var i Category
 	err := row.Scan(
 		&i.ID,
 		&i.Name,

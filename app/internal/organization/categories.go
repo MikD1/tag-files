@@ -11,11 +11,11 @@ import (
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
 )
 
-type NewSavedSearch struct {
+type NewCategory struct {
 	Name, QueryText string
 	MediaKind       *domain.MediaKind
 }
-type SavedSearchPatch struct {
+type CategoryPatch struct {
 	Name         *string
 	QueryText    *string
 	MediaKind    *domain.MediaKind
@@ -44,45 +44,45 @@ func bindText(ctx context.Context, q *dbgen.Queries, text string) (*search.Expr,
 	return search.Bind(ast, tags)
 }
 
-func SavedAST(row dbgen.SavedSearch) (*search.Expr, error) {
+func CategoryAST(row dbgen.Category) (*search.Expr, error) {
 	if row.ParserVersion != search.ParserVersion || row.ValidationState == "needs_review" {
-		return nil, domain.Invalid("savedSearchId", "Saved search requires review")
+		return nil, domain.Invalid("categoryId", "Category requires review")
 	}
 	var ast search.Expr
 	if err := json.Unmarshal([]byte(row.QueryAstJson), &ast); err != nil {
-		return nil, fmt.Errorf("invalid stored saved query %d: %w", row.ID, err)
+		return nil, fmt.Errorf("invalid stored category query %d: %w", row.ID, err)
 	}
 	if err := search.Validate(&ast); err != nil {
-		return nil, fmt.Errorf("invalid stored saved query %d: %w", row.ID, err)
+		return nil, fmt.Errorf("invalid stored category query %d: %w", row.ID, err)
 	}
 	return &ast, nil
 }
 
-func CreateSavedSearch(ctx context.Context, tx *sql.Tx, in NewSavedSearch) (dbgen.SavedSearch, error) {
+func CreateCategory(ctx context.Context, tx *sql.Tx, in NewCategory) (dbgen.Category, error) {
 	if err := domain.ValidateName(in.Name); err != nil {
-		return dbgen.SavedSearch{}, err
+		return dbgen.Category{}, err
 	}
 	kind, err := nullableKind(in.MediaKind)
 	if err != nil {
-		return dbgen.SavedSearch{}, err
+		return dbgen.Category{}, err
 	}
 	q := dbgen.New(tx)
 	ast, err := bindText(ctx, q, in.QueryText)
 	if err != nil {
-		return dbgen.SavedSearch{}, err
+		return dbgen.Category{}, err
 	}
 	raw, err := json.Marshal(ast)
 	if err != nil {
-		return dbgen.SavedSearch{}, err
+		return dbgen.Category{}, err
 	}
-	row, err := q.CreateSavedSearch(ctx, dbgen.CreateSavedSearchParams{Name: in.Name, QueryText: in.QueryText, QueryAstJson: string(raw), ParserVersion: search.ParserVersion, MediaKind: kind, ValidationState: search.ValidationState(ast)})
+	row, err := q.CreateCategory(ctx, dbgen.CreateCategoryParams{Name: in.Name, QueryText: in.QueryText, QueryAstJson: string(raw), ParserVersion: search.ParserVersion, MediaKind: kind, ValidationState: search.ValidationState(ast)})
 	if err != nil {
 		return row, err
 	}
 	return row, q.AdvanceSearchGeneration(ctx)
 }
 
-func updateBoundSearch(ctx context.Context, q *dbgen.Queries, row dbgen.SavedSearch, ast *search.Expr, tags []search.NamedTag) (dbgen.SavedSearch, error) {
+func updateCategoryQuery(ctx context.Context, q *dbgen.Queries, row dbgen.Category, ast *search.Expr, tags []search.NamedTag) (dbgen.Category, error) {
 	text, err := search.Render(ast, tags)
 	if err != nil {
 		return row, err
@@ -91,15 +91,15 @@ func updateBoundSearch(ctx context.Context, q *dbgen.Queries, row dbgen.SavedSea
 	if err != nil {
 		return row, err
 	}
-	return q.UpdateSavedSearch(ctx, dbgen.UpdateSavedSearchParams{ID: row.ID, Version: row.Version, Name: row.Name, QueryText: text, QueryAstJson: string(raw), ParserVersion: search.ParserVersion, MediaKind: row.MediaKind, ValidationState: search.ValidationState(ast)})
+	return q.UpdateCategory(ctx, dbgen.UpdateCategoryParams{ID: row.ID, Version: row.Version, Name: row.Name, QueryText: text, QueryAstJson: string(raw), ParserVersion: search.ParserVersion, MediaKind: row.MediaKind, ValidationState: search.ValidationState(ast)})
 }
 
-func PatchSavedSearch(ctx context.Context, tx *sql.Tx, id, version int64, patch SavedSearchPatch) (dbgen.SavedSearch, error) {
+func PatchCategory(ctx context.Context, tx *sql.Tx, id, version int64, patch CategoryPatch) (dbgen.Category, error) {
 	if err := domain.ValidateID(id); err != nil {
-		return dbgen.SavedSearch{}, err
+		return dbgen.Category{}, err
 	}
 	q := dbgen.New(tx)
-	row, err := q.GetSavedSearch(ctx, id)
+	row, err := q.GetCategory(ctx, id)
 	if err != nil {
 		return row, notFound(err)
 	}
@@ -129,26 +129,26 @@ func PatchSavedSearch(ctx context.Context, tx *sql.Tx, id, version int64, patch 
 		}
 		row.QueryText, row.QueryAstJson, row.ParserVersion, row.ValidationState = *patch.QueryText, string(raw), search.ParserVersion, search.ValidationState(ast)
 	}
-	row, err = q.UpdateSavedSearch(ctx, dbgen.UpdateSavedSearchParams{ID: row.ID, Version: row.Version, Name: row.Name, QueryText: row.QueryText, QueryAstJson: row.QueryAstJson, ParserVersion: row.ParserVersion, MediaKind: row.MediaKind, ValidationState: row.ValidationState})
+	row, err = q.UpdateCategory(ctx, dbgen.UpdateCategoryParams{ID: row.ID, Version: row.Version, Name: row.Name, QueryText: row.QueryText, QueryAstJson: row.QueryAstJson, ParserVersion: row.ParserVersion, MediaKind: row.MediaKind, ValidationState: row.ValidationState})
 	if err != nil {
 		return row, err
 	}
 	return row, q.AdvanceSearchGeneration(ctx)
 }
 
-func DeleteSavedSearch(ctx context.Context, tx *sql.Tx, id, version int64) error {
+func DeleteCategory(ctx context.Context, tx *sql.Tx, id, version int64) error {
 	if err := domain.ValidateID(id); err != nil {
 		return err
 	}
 	q := dbgen.New(tx)
-	row, err := q.GetSavedSearch(ctx, id)
+	row, err := q.GetCategory(ctx, id)
 	if err != nil {
 		return notFound(err)
 	}
 	if row.Version != version {
 		return domain.ErrStaleVersion
 	}
-	n, err := q.DeleteSavedSearch(ctx, dbgen.DeleteSavedSearchParams{ID: id, Version: version})
+	n, err := q.DeleteCategory(ctx, dbgen.DeleteCategoryParams{ID: id, Version: version})
 	if err != nil {
 		return err
 	}

@@ -40,6 +40,81 @@ func (e BulkTagsMode) Valid() bool {
 	}
 }
 
+// Defines values for CategoryMediaKind.
+const (
+	CategoryMediaKindAudio   CategoryMediaKind = "Audio"
+	CategoryMediaKindImage   CategoryMediaKind = "Image"
+	CategoryMediaKindText    CategoryMediaKind = "Text"
+	CategoryMediaKindUnknown CategoryMediaKind = "Unknown"
+	CategoryMediaKindVideo   CategoryMediaKind = "Video"
+)
+
+// Valid indicates whether the value is a known member of the CategoryMediaKind enum.
+func (e CategoryMediaKind) Valid() bool {
+	switch e {
+	case CategoryMediaKindAudio:
+		return true
+	case CategoryMediaKindImage:
+		return true
+	case CategoryMediaKindText:
+		return true
+	case CategoryMediaKindUnknown:
+		return true
+	case CategoryMediaKindVideo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CategoryValidationState.
+const (
+	NeedsReview CategoryValidationState = "needs_review"
+	Unresolved  CategoryValidationState = "unresolved"
+	Valid       CategoryValidationState = "valid"
+)
+
+// Valid indicates whether the value is a known member of the CategoryValidationState enum.
+func (e CategoryValidationState) Valid() bool {
+	switch e {
+	case NeedsReview:
+		return true
+	case Unresolved:
+		return true
+	case Valid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CategoryPatchMediaKind.
+const (
+	CategoryPatchMediaKindAudio   CategoryPatchMediaKind = "Audio"
+	CategoryPatchMediaKindImage   CategoryPatchMediaKind = "Image"
+	CategoryPatchMediaKindText    CategoryPatchMediaKind = "Text"
+	CategoryPatchMediaKindUnknown CategoryPatchMediaKind = "Unknown"
+	CategoryPatchMediaKindVideo   CategoryPatchMediaKind = "Video"
+)
+
+// Valid indicates whether the value is a known member of the CategoryPatchMediaKind enum.
+func (e CategoryPatchMediaKind) Valid() bool {
+	switch e {
+	case CategoryPatchMediaKindAudio:
+		return true
+	case CategoryPatchMediaKindImage:
+		return true
+	case CategoryPatchMediaKindText:
+		return true
+	case CategoryPatchMediaKindUnknown:
+		return true
+	case CategoryPatchMediaKindVideo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemProcessingState.
 const (
 	ItemProcessingStateMissing ItemProcessingState = "missing"
@@ -85,27 +160,27 @@ func (e MediaKind) Valid() bool {
 	}
 }
 
-// Defines values for NewSavedSearchMediaKind.
+// Defines values for NewCategoryMediaKind.
 const (
-	NewSavedSearchMediaKindAudio   NewSavedSearchMediaKind = "Audio"
-	NewSavedSearchMediaKindImage   NewSavedSearchMediaKind = "Image"
-	NewSavedSearchMediaKindText    NewSavedSearchMediaKind = "Text"
-	NewSavedSearchMediaKindUnknown NewSavedSearchMediaKind = "Unknown"
-	NewSavedSearchMediaKindVideo   NewSavedSearchMediaKind = "Video"
+	NewCategoryMediaKindAudio   NewCategoryMediaKind = "Audio"
+	NewCategoryMediaKindImage   NewCategoryMediaKind = "Image"
+	NewCategoryMediaKindText    NewCategoryMediaKind = "Text"
+	NewCategoryMediaKindUnknown NewCategoryMediaKind = "Unknown"
+	NewCategoryMediaKindVideo   NewCategoryMediaKind = "Video"
 )
 
-// Valid indicates whether the value is a known member of the NewSavedSearchMediaKind enum.
-func (e NewSavedSearchMediaKind) Valid() bool {
+// Valid indicates whether the value is a known member of the NewCategoryMediaKind enum.
+func (e NewCategoryMediaKind) Valid() bool {
 	switch e {
-	case NewSavedSearchMediaKindAudio:
+	case NewCategoryMediaKindAudio:
 		return true
-	case NewSavedSearchMediaKindImage:
+	case NewCategoryMediaKindImage:
 		return true
-	case NewSavedSearchMediaKindText:
+	case NewCategoryMediaKindText:
 		return true
-	case NewSavedSearchMediaKindUnknown:
+	case NewCategoryMediaKindUnknown:
 		return true
-	case NewSavedSearchMediaKindVideo:
+	case NewCategoryMediaKindVideo:
 		return true
 	default:
 		return false
@@ -151,81 +226,6 @@ func (e QueryASTOp) Valid() bool {
 	case QueryASTOpOr:
 		return true
 	case QueryASTOpTag:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SavedSearchMediaKind.
-const (
-	SavedSearchMediaKindAudio   SavedSearchMediaKind = "Audio"
-	SavedSearchMediaKindImage   SavedSearchMediaKind = "Image"
-	SavedSearchMediaKindText    SavedSearchMediaKind = "Text"
-	SavedSearchMediaKindUnknown SavedSearchMediaKind = "Unknown"
-	SavedSearchMediaKindVideo   SavedSearchMediaKind = "Video"
-)
-
-// Valid indicates whether the value is a known member of the SavedSearchMediaKind enum.
-func (e SavedSearchMediaKind) Valid() bool {
-	switch e {
-	case SavedSearchMediaKindAudio:
-		return true
-	case SavedSearchMediaKindImage:
-		return true
-	case SavedSearchMediaKindText:
-		return true
-	case SavedSearchMediaKindUnknown:
-		return true
-	case SavedSearchMediaKindVideo:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SavedSearchValidationState.
-const (
-	NeedsReview SavedSearchValidationState = "needs_review"
-	Unresolved  SavedSearchValidationState = "unresolved"
-	Valid       SavedSearchValidationState = "valid"
-)
-
-// Valid indicates whether the value is a known member of the SavedSearchValidationState enum.
-func (e SavedSearchValidationState) Valid() bool {
-	switch e {
-	case NeedsReview:
-		return true
-	case Unresolved:
-		return true
-	case Valid:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SavedSearchPatchMediaKind.
-const (
-	SavedSearchPatchMediaKindAudio   SavedSearchPatchMediaKind = "Audio"
-	SavedSearchPatchMediaKindImage   SavedSearchPatchMediaKind = "Image"
-	SavedSearchPatchMediaKindText    SavedSearchPatchMediaKind = "Text"
-	SavedSearchPatchMediaKindUnknown SavedSearchPatchMediaKind = "Unknown"
-	SavedSearchPatchMediaKindVideo   SavedSearchPatchMediaKind = "Video"
-)
-
-// Valid indicates whether the value is a known member of the SavedSearchPatchMediaKind enum.
-func (e SavedSearchPatchMediaKind) Valid() bool {
-	switch e {
-	case SavedSearchPatchMediaKindAudio:
-		return true
-	case SavedSearchPatchMediaKindImage:
-		return true
-	case SavedSearchPatchMediaKindText:
-		return true
-	case SavedSearchPatchMediaKindUnknown:
-		return true
-	case SavedSearchPatchMediaKindVideo:
 		return true
 	default:
 		return false
@@ -363,6 +363,41 @@ type BulkTags struct {
 // BulkTagsMode defines model for BulkTags.Mode.
 type BulkTagsMode string
 
+// Category defines model for Category.
+type Category struct {
+	DisplayTerms    []DisplayTerm                        `json:"displayTerms"`
+	Id              EntityId                             `json:"id"`
+	MediaKind       nullable.Nullable[CategoryMediaKind] `json:"mediaKind"`
+	Name            string                               `json:"name"`
+	ParserVersion   int                                  `json:"parserVersion"`
+	QueryAst        QueryAST                             `json:"queryAst"`
+	QueryText       string                               `json:"queryText"`
+	ValidationState CategoryValidationState              `json:"validationState"`
+	Version         Version                              `json:"version"`
+}
+
+// CategoryMediaKind defines model for Category.MediaKind.
+type CategoryMediaKind string
+
+// CategoryValidationState defines model for Category.ValidationState.
+type CategoryValidationState string
+
+// CategoryCommand defines model for CategoryCommand.
+type CategoryCommand struct {
+	OperationId UUID     `json:"operationId"`
+	Resource    Category `json:"resource"`
+}
+
+// CategoryPatch defines model for CategoryPatch.
+type CategoryPatch struct {
+	MediaKind nullable.Nullable[CategoryPatchMediaKind] `json:"mediaKind,omitempty"`
+	Name      *string                                   `json:"name,omitempty"`
+	QueryText *string                                   `json:"queryText,omitempty"`
+}
+
+// CategoryPatchMediaKind defines model for CategoryPatch.MediaKind.
+type CategoryPatchMediaKind string
+
 // Collection defines model for Collection.
 type Collection struct {
 	CoverUrl  *string  `json:"coverUrl,omitempty"`
@@ -466,15 +501,15 @@ type NavigationCreated struct {
 
 // NavigationOrigin defines model for NavigationOrigin.
 type NavigationOrigin struct {
-	CollectionId       *EntityId  `json:"collectionId,omitempty"`
-	Kind               *MediaKind `json:"kind,omitempty"`
-	Q                  *string    `json:"q,omitempty"`
-	QueryAst           *QueryAST  `json:"queryAst,omitempty"`
-	Route              string     `json:"route"`
-	SavedSearchId      *EntityId  `json:"savedSearchId,omitempty"`
-	SavedSearchVersion *Version   `json:"savedSearchVersion,omitempty"`
-	Seed               *string    `json:"seed,omitempty"`
-	Sort               Sort       `json:"sort"`
+	CategoryId      *EntityId  `json:"categoryId,omitempty"`
+	CategoryVersion *Version   `json:"categoryVersion,omitempty"`
+	CollectionId    *EntityId  `json:"collectionId,omitempty"`
+	Kind            *MediaKind `json:"kind,omitempty"`
+	Q               *string    `json:"q,omitempty"`
+	QueryAst        *QueryAST  `json:"queryAst,omitempty"`
+	Route           string     `json:"route"`
+	Seed            *string    `json:"seed,omitempty"`
+	Sort            Sort       `json:"sort"`
 }
 
 // Neighbors defines model for Neighbors.
@@ -487,29 +522,29 @@ type Neighbors struct {
 	Total      int                      `json:"total"`
 }
 
+// NewCategory defines model for NewCategory.
+type NewCategory struct {
+	MediaKind nullable.Nullable[NewCategoryMediaKind] `json:"mediaKind,omitempty"`
+	Name      string                                  `json:"name"`
+	QueryText string                                  `json:"queryText"`
+}
+
+// NewCategoryMediaKind defines model for NewCategory.MediaKind.
+type NewCategoryMediaKind string
+
 // NewNavigation defines model for NewNavigation.
 type NewNavigation struct {
+	CategoryId   *EntityId   `json:"categoryId,omitempty"`
 	CollectionId *EntityId   `json:"collectionId,omitempty"`
 	Kind         *MediaKind  `json:"kind,omitempty"`
 	OrderedIds   *[]EntityId `json:"orderedIds,omitempty"`
 
 	// Origin Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query.
-	Origin        string    `json:"origin"`
-	Q             *string   `json:"q,omitempty"`
-	SavedSearchId *EntityId `json:"savedSearchId,omitempty"`
-	Seed          *string   `json:"seed,omitempty"`
-	Sort          *Sort     `json:"sort,omitempty"`
+	Origin string  `json:"origin"`
+	Q      *string `json:"q,omitempty"`
+	Seed   *string `json:"seed,omitempty"`
+	Sort   *Sort   `json:"sort,omitempty"`
 }
-
-// NewSavedSearch defines model for NewSavedSearch.
-type NewSavedSearch struct {
-	MediaKind nullable.Nullable[NewSavedSearchMediaKind] `json:"mediaKind,omitempty"`
-	Name      string                                     `json:"name"`
-	QueryText string                                     `json:"queryText"`
-}
-
-// NewSavedSearchMediaKind defines model for NewSavedSearch.MediaKind.
-type NewSavedSearchMediaKind string
 
 // NewUploads defines model for NewUploads.
 type NewUploads struct {
@@ -567,41 +602,6 @@ type QueryTerm struct {
 	SourceName string      `json:"sourceName"`
 	TagIds     *[]EntityId `json:"tagIds,omitempty"`
 }
-
-// SavedSearch defines model for SavedSearch.
-type SavedSearch struct {
-	DisplayTerms    []DisplayTerm                           `json:"displayTerms"`
-	Id              EntityId                                `json:"id"`
-	MediaKind       nullable.Nullable[SavedSearchMediaKind] `json:"mediaKind"`
-	Name            string                                  `json:"name"`
-	ParserVersion   int                                     `json:"parserVersion"`
-	QueryAst        QueryAST                                `json:"queryAst"`
-	QueryText       string                                  `json:"queryText"`
-	ValidationState SavedSearchValidationState              `json:"validationState"`
-	Version         Version                                 `json:"version"`
-}
-
-// SavedSearchMediaKind defines model for SavedSearch.MediaKind.
-type SavedSearchMediaKind string
-
-// SavedSearchValidationState defines model for SavedSearch.ValidationState.
-type SavedSearchValidationState string
-
-// SavedSearchCommand defines model for SavedSearchCommand.
-type SavedSearchCommand struct {
-	OperationId UUID        `json:"operationId"`
-	Resource    SavedSearch `json:"resource"`
-}
-
-// SavedSearchPatch defines model for SavedSearchPatch.
-type SavedSearchPatch struct {
-	MediaKind nullable.Nullable[SavedSearchPatchMediaKind] `json:"mediaKind,omitempty"`
-	Name      *string                                      `json:"name,omitempty"`
-	QueryText *string                                      `json:"queryText,omitempty"`
-}
-
-// SavedSearchPatchMediaKind defines model for SavedSearchPatch.MediaKind.
-type SavedSearchPatchMediaKind string
 
 // Sort defines model for Sort.
 type Sort string
@@ -713,6 +713,9 @@ type VersionedItem struct {
 	Version Version  `json:"version"`
 }
 
+// CategoryId defines model for CategoryId.
+type CategoryId = EntityId
+
 // CollectionId defines model for CollectionId.
 type CollectionId = EntityId
 
@@ -734,9 +737,6 @@ type PageSize = int
 // Query defines model for Query.
 type Query = string
 
-// SavedSearchId defines model for SavedSearchId.
-type SavedSearchId = EntityId
-
 // Seed defines model for Seed.
 type Seed = string
 
@@ -745,6 +745,21 @@ type UUIDPath = UUID
 
 // Name defines model for Name.
 type Name = NameInput
+
+// CreateCategoryParams defines parameters for CreateCategory.
+type CreateCategoryParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// DeleteCategoryParams defines parameters for DeleteCategory.
+type DeleteCategoryParams struct {
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchCategoryParams defines parameters for PatchCategory.
+type PatchCategoryParams struct {
+	IfMatch IfMatch `json:"If-Match"`
+}
 
 // CreateCollectionParams defines parameters for CreateCollection.
 type CreateCollectionParams struct {
@@ -769,14 +784,14 @@ type RenameCollectionParams struct {
 
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
-	Q             *Query         `form:"q,omitempty" json:"q,omitempty"`
-	Kind          *Kind          `form:"kind,omitempty" json:"kind,omitempty"`
-	SavedSearchId *SavedSearchId `form:"savedSearchId,omitempty" json:"savedSearchId,omitempty"`
-	CollectionId  *CollectionId  `form:"collectionId,omitempty" json:"collectionId,omitempty"`
-	Sort          *Sort          `form:"sort,omitempty" json:"sort,omitempty"`
-	Page          *Page          `form:"page,omitempty" json:"page,omitempty"`
-	PageSize      *PageSize      `form:"pageSize,omitempty" json:"pageSize,omitempty"`
-	Seed          *Seed          `form:"seed,omitempty" json:"seed,omitempty"`
+	Q            *Query        `form:"q,omitempty" json:"q,omitempty"`
+	Kind         *Kind         `form:"kind,omitempty" json:"kind,omitempty"`
+	CategoryId   *CategoryId   `form:"categoryId,omitempty" json:"categoryId,omitempty"`
+	CollectionId *CollectionId `form:"collectionId,omitempty" json:"collectionId,omitempty"`
+	Sort         *Sort         `form:"sort,omitempty" json:"sort,omitempty"`
+	Page         *Page         `form:"page,omitempty" json:"page,omitempty"`
+	PageSize     *PageSize     `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+	Seed         *Seed         `form:"seed,omitempty" json:"seed,omitempty"`
 }
 
 // ReplaceBulkCollectionParams defines parameters for ReplaceBulkCollection.
@@ -840,21 +855,6 @@ type GetNeighborsParams struct {
 	ItemId EntityId `form:"itemId" json:"itemId"`
 }
 
-// CreateSavedSearchParams defines parameters for CreateSavedSearch.
-type CreateSavedSearchParams struct {
-	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
-}
-
-// DeleteSavedSearchParams defines parameters for DeleteSavedSearch.
-type DeleteSavedSearchParams struct {
-	IfMatch IfMatch `json:"If-Match"`
-}
-
-// PatchSavedSearchParams defines parameters for PatchSavedSearch.
-type PatchSavedSearchParams struct {
-	IfMatch IfMatch `json:"If-Match"`
-}
-
 // CreateTagParams defines parameters for CreateTag.
 type CreateTagParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
@@ -874,6 +874,12 @@ type CreateUploadSessionsParams struct {
 type CompleteUploadParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
+
+// CreateCategoryJSONRequestBody defines body for CreateCategory for application/json ContentType.
+type CreateCategoryJSONRequestBody = NewCategory
+
+// PatchCategoryJSONRequestBody defines body for PatchCategory for application/json ContentType.
+type PatchCategoryJSONRequestBody = CategoryPatch
 
 // CreateCollectionJSONRequestBody defines body for CreateCollection for application/json ContentType.
 type CreateCollectionJSONRequestBody = NameInput
@@ -902,12 +908,6 @@ type RecordViewJSONRequestBody RecordViewJSONBody
 // CreateNavigationContextJSONRequestBody defines body for CreateNavigationContext for application/json ContentType.
 type CreateNavigationContextJSONRequestBody = NewNavigation
 
-// CreateSavedSearchJSONRequestBody defines body for CreateSavedSearch for application/json ContentType.
-type CreateSavedSearchJSONRequestBody = NewSavedSearch
-
-// PatchSavedSearchJSONRequestBody defines body for PatchSavedSearch for application/json ContentType.
-type PatchSavedSearchJSONRequestBody = SavedSearchPatch
-
 // CreateTagJSONRequestBody defines body for CreateTag for application/json ContentType.
 type CreateTagJSONRequestBody = NameInput
 
@@ -922,6 +922,21 @@ type CompleteUploadJSONRequestBody = CompleteUpload
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+
+	// (GET /api/v1/categories)
+	ListCategories(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/categories)
+	CreateCategory(w http.ResponseWriter, r *http.Request, params CreateCategoryParams)
+
+	// (DELETE /api/v1/categories/{id})
+	DeleteCategory(w http.ResponseWriter, r *http.Request, id EntityId, params DeleteCategoryParams)
+
+	// (GET /api/v1/categories/{id})
+	GetCategory(w http.ResponseWriter, r *http.Request, id EntityId)
+
+	// (PATCH /api/v1/categories/{id})
+	PatchCategory(w http.ResponseWriter, r *http.Request, id EntityId, params PatchCategoryParams)
 
 	// (GET /api/v1/collections)
 	ListCollections(w http.ResponseWriter, r *http.Request)
@@ -983,21 +998,6 @@ type ServerInterface interface {
 	// (GET /api/v1/operations/{id})
 	GetOperation(w http.ResponseWriter, r *http.Request, id UUIDPath)
 
-	// (GET /api/v1/saved-searches)
-	ListSavedSearches(w http.ResponseWriter, r *http.Request)
-
-	// (POST /api/v1/saved-searches)
-	CreateSavedSearch(w http.ResponseWriter, r *http.Request, params CreateSavedSearchParams)
-
-	// (DELETE /api/v1/saved-searches/{id})
-	DeleteSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId, params DeleteSavedSearchParams)
-
-	// (GET /api/v1/saved-searches/{id})
-	GetSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId)
-
-	// (PATCH /api/v1/saved-searches/{id})
-	PatchSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId, params PatchSavedSearchParams)
-
 	// (GET /api/v1/system/status)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
 
@@ -1043,6 +1043,199 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListCategories operation middleware
+func (siw *ServerInterfaceWrapper) ListCategories(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCategories(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCategory operation middleware
+func (siw *ServerInterfaceWrapper) CreateCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateCategoryParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCategory(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCategory operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCategoryParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCategory(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCategory operation middleware
+func (siw *ServerInterfaceWrapper) GetCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCategory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchCategory operation middleware
+func (siw *ServerInterfaceWrapper) PatchCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchCategoryParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchCategory(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListCollections operation middleware
 func (siw *ServerInterfaceWrapper) ListCollections(w http.ResponseWriter, r *http.Request) {
@@ -1301,15 +1494,15 @@ func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// ------------- Optional query parameter "savedSearchId" -------------
+	// ------------- Optional query parameter "categoryId" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "savedSearchId", r.URL.Query(), &params.SavedSearchId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "categoryId", r.URL.Query(), &params.CategoryId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "savedSearchId"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "categoryId"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "savedSearchId", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "categoryId", Err: err})
 		}
 		return
 	}
@@ -1987,199 +2180,6 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// ListSavedSearches operation middleware
-func (siw *ServerInterfaceWrapper) ListSavedSearches(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSavedSearches(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateSavedSearch operation middleware
-func (siw *ServerInterfaceWrapper) CreateSavedSearch(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params CreateSavedSearchParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Idempotency-Key" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
-		var IdempotencyKey IdempotencyKey
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
-			return
-		}
-
-		params.IdempotencyKey = IdempotencyKey
-
-	} else {
-		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateSavedSearch(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteSavedSearch operation middleware
-func (siw *ServerInterfaceWrapper) DeleteSavedSearch(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id EntityId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params DeleteSavedSearchParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch IfMatch
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = IfMatch
-
-	} else {
-		err := fmt.Errorf("Header parameter If-Match is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteSavedSearch(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSavedSearch operation middleware
-func (siw *ServerInterfaceWrapper) GetSavedSearch(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id EntityId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSavedSearch(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PatchSavedSearch operation middleware
-func (siw *ServerInterfaceWrapper) PatchSavedSearch(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id EntityId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params PatchSavedSearchParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch IfMatch
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = IfMatch
-
-	} else {
-		err := fmt.Errorf("Header parameter If-Match is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PatchSavedSearch(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetSystemStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -2648,11 +2648,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tags", wrapper.CreateTag)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/tags/{id}", wrapper.RenameTag)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tag-statistics", wrapper.GetTagStatistics)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/saved-searches", wrapper.ListSavedSearches)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/saved-searches", wrapper.CreateSavedSearch)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/saved-searches/{id}", wrapper.DeleteSavedSearch)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/saved-searches/{id}", wrapper.GetSavedSearch)
-	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/saved-searches/{id}", wrapper.PatchSavedSearch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/categories", wrapper.ListCategories)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/categories", wrapper.CreateCategory)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/categories/{id}", wrapper.DeleteCategory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/categories/{id}", wrapper.GetCategory)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/categories/{id}", wrapper.PatchCategory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/collections", wrapper.ListCollections)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/collections", wrapper.CreateCollection)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/collections/{id}", wrapper.DeleteCollection)
@@ -2678,6 +2678,228 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 type BulkCommandJSONResponse BulkCommand
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type ListCategoriesRequestObject struct {
+}
+
+type ListCategoriesResponseObject interface {
+	VisitListCategoriesResponse(w http.ResponseWriter) error
+}
+
+type ListCategories200JSONResponse []Category
+
+func (response ListCategories200JSONResponse) VisitListCategoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCategoriesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListCategoriesdefaultApplicationProblemPlusJSONResponse) VisitListCategoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategoryRequestObject struct {
+	Params CreateCategoryParams
+	Body   *CreateCategoryJSONRequestBody
+}
+
+type CreateCategoryResponseObject interface {
+	VisitCreateCategoryResponse(w http.ResponseWriter) error
+}
+
+type CreateCategory201ResponseHeaders struct {
+	ETag *string
+}
+
+type CreateCategory201JSONResponse struct {
+	Body    CategoryCommand
+	Headers CreateCategory201ResponseHeaders
+}
+
+func (response CreateCategory201JSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateCategorydefaultApplicationProblemPlusJSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCategoryRequestObject struct {
+	Id     EntityId `json:"id"`
+	Params DeleteCategoryParams
+}
+
+type DeleteCategoryResponseObject interface {
+	VisitDeleteCategoryResponse(w http.ResponseWriter) error
+}
+
+type DeleteCategory204Response struct {
+}
+
+func (response DeleteCategory204Response) VisitDeleteCategoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCategorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteCategorydefaultApplicationProblemPlusJSONResponse) VisitDeleteCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCategoryRequestObject struct {
+	Id EntityId `json:"id"`
+}
+
+type GetCategoryResponseObject interface {
+	VisitGetCategoryResponse(w http.ResponseWriter) error
+}
+
+type GetCategory200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetCategory200JSONResponse struct {
+	Body    Category
+	Headers GetCategory200ResponseHeaders
+}
+
+func (response GetCategory200JSONResponse) VisitGetCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCategorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetCategorydefaultApplicationProblemPlusJSONResponse) VisitGetCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCategoryRequestObject struct {
+	Id     EntityId `json:"id"`
+	Params PatchCategoryParams
+	Body   *PatchCategoryJSONRequestBody
+}
+
+type PatchCategoryResponseObject interface {
+	VisitPatchCategoryResponse(w http.ResponseWriter) error
+}
+
+type PatchCategory200ResponseHeaders struct {
+	ETag *string
+}
+
+type PatchCategory200JSONResponse struct {
+	Body    Category
+	Headers PatchCategory200ResponseHeaders
+}
+
+func (response PatchCategory200JSONResponse) VisitPatchCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCategorydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PatchCategorydefaultApplicationProblemPlusJSONResponse) VisitPatchCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type ListCollectionsRequestObject struct {
 }
@@ -3570,228 +3792,6 @@ func (response GetOperationdefaultApplicationProblemPlusJSONResponse) VisitGetOp
 	return err
 }
 
-type ListSavedSearchesRequestObject struct {
-}
-
-type ListSavedSearchesResponseObject interface {
-	VisitListSavedSearchesResponse(w http.ResponseWriter) error
-}
-
-type ListSavedSearches200JSONResponse []SavedSearch
-
-func (response ListSavedSearches200JSONResponse) VisitListSavedSearchesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSavedSearchesdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response ListSavedSearchesdefaultApplicationProblemPlusJSONResponse) VisitListSavedSearchesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateSavedSearchRequestObject struct {
-	Params CreateSavedSearchParams
-	Body   *CreateSavedSearchJSONRequestBody
-}
-
-type CreateSavedSearchResponseObject interface {
-	VisitCreateSavedSearchResponse(w http.ResponseWriter) error
-}
-
-type CreateSavedSearch201ResponseHeaders struct {
-	ETag *string
-}
-
-type CreateSavedSearch201JSONResponse struct {
-	Body    SavedSearchCommand
-	Headers CreateSavedSearch201ResponseHeaders
-}
-
-func (response CreateSavedSearch201JSONResponse) VisitCreateSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateSavedSearchdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response CreateSavedSearchdefaultApplicationProblemPlusJSONResponse) VisitCreateSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteSavedSearchRequestObject struct {
-	Id     EntityId `json:"id"`
-	Params DeleteSavedSearchParams
-}
-
-type DeleteSavedSearchResponseObject interface {
-	VisitDeleteSavedSearchResponse(w http.ResponseWriter) error
-}
-
-type DeleteSavedSearch204Response struct {
-}
-
-func (response DeleteSavedSearch204Response) VisitDeleteSavedSearchResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteSavedSearchdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response DeleteSavedSearchdefaultApplicationProblemPlusJSONResponse) VisitDeleteSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSavedSearchRequestObject struct {
-	Id EntityId `json:"id"`
-}
-
-type GetSavedSearchResponseObject interface {
-	VisitGetSavedSearchResponse(w http.ResponseWriter) error
-}
-
-type GetSavedSearch200ResponseHeaders struct {
-	ETag *string
-}
-
-type GetSavedSearch200JSONResponse struct {
-	Body    SavedSearch
-	Headers GetSavedSearch200ResponseHeaders
-}
-
-func (response GetSavedSearch200JSONResponse) VisitGetSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSavedSearchdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response GetSavedSearchdefaultApplicationProblemPlusJSONResponse) VisitGetSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchSavedSearchRequestObject struct {
-	Id     EntityId `json:"id"`
-	Params PatchSavedSearchParams
-	Body   *PatchSavedSearchJSONRequestBody
-}
-
-type PatchSavedSearchResponseObject interface {
-	VisitPatchSavedSearchResponse(w http.ResponseWriter) error
-}
-
-type PatchSavedSearch200ResponseHeaders struct {
-	ETag *string
-}
-
-type PatchSavedSearch200JSONResponse struct {
-	Body    SavedSearch
-	Headers PatchSavedSearch200ResponseHeaders
-}
-
-func (response PatchSavedSearch200JSONResponse) VisitPatchSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchSavedSearchdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response PatchSavedSearchdefaultApplicationProblemPlusJSONResponse) VisitPatchSavedSearchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetSystemStatusRequestObject struct {
 }
 
@@ -4303,6 +4303,21 @@ func (response Readiness503ApplicationProblemPlusJSONResponse) VisitReadinessRes
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (GET /api/v1/categories)
+	ListCategories(ctx context.Context, request ListCategoriesRequestObject) (ListCategoriesResponseObject, error)
+
+	// (POST /api/v1/categories)
+	CreateCategory(ctx context.Context, request CreateCategoryRequestObject) (CreateCategoryResponseObject, error)
+
+	// (DELETE /api/v1/categories/{id})
+	DeleteCategory(ctx context.Context, request DeleteCategoryRequestObject) (DeleteCategoryResponseObject, error)
+
+	// (GET /api/v1/categories/{id})
+	GetCategory(ctx context.Context, request GetCategoryRequestObject) (GetCategoryResponseObject, error)
+
+	// (PATCH /api/v1/categories/{id})
+	PatchCategory(ctx context.Context, request PatchCategoryRequestObject) (PatchCategoryResponseObject, error)
+
 	// (GET /api/v1/collections)
 	ListCollections(ctx context.Context, request ListCollectionsRequestObject) (ListCollectionsResponseObject, error)
 
@@ -4362,21 +4377,6 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/operations/{id})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
-
-	// (GET /api/v1/saved-searches)
-	ListSavedSearches(ctx context.Context, request ListSavedSearchesRequestObject) (ListSavedSearchesResponseObject, error)
-
-	// (POST /api/v1/saved-searches)
-	CreateSavedSearch(ctx context.Context, request CreateSavedSearchRequestObject) (CreateSavedSearchResponseObject, error)
-
-	// (DELETE /api/v1/saved-searches/{id})
-	DeleteSavedSearch(ctx context.Context, request DeleteSavedSearchRequestObject) (DeleteSavedSearchResponseObject, error)
-
-	// (GET /api/v1/saved-searches/{id})
-	GetSavedSearch(ctx context.Context, request GetSavedSearchRequestObject) (GetSavedSearchResponseObject, error)
-
-	// (PATCH /api/v1/saved-searches/{id})
-	PatchSavedSearch(ctx context.Context, request PatchSavedSearchRequestObject) (PatchSavedSearchResponseObject, error)
 
 	// (GET /api/v1/system/status)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
@@ -4452,6 +4452,150 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListCategories operation middleware
+func (sh *strictHandler) ListCategories(w http.ResponseWriter, r *http.Request) {
+	var request ListCategoriesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListCategories(ctx, request.(ListCategoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCategories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCategoriesResponseObject); ok {
+		if err := validResponse.VisitListCategoriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCategory operation middleware
+func (sh *strictHandler) CreateCategory(w http.ResponseWriter, r *http.Request, params CreateCategoryParams) {
+	var request CreateCategoryRequestObject
+
+	request.Params = params
+
+	var body CreateCategoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateCategory(ctx, request.(CreateCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCategoryResponseObject); ok {
+		if err := validResponse.VisitCreateCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCategory operation middleware
+func (sh *strictHandler) DeleteCategory(w http.ResponseWriter, r *http.Request, id EntityId, params DeleteCategoryParams) {
+	var request DeleteCategoryRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteCategory(ctx, request.(DeleteCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCategoryResponseObject); ok {
+		if err := validResponse.VisitDeleteCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCategory operation middleware
+func (sh *strictHandler) GetCategory(w http.ResponseWriter, r *http.Request, id EntityId) {
+	var request GetCategoryRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCategory(ctx, request.(GetCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCategoryResponseObject); ok {
+		if err := validResponse.VisitGetCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchCategory operation middleware
+func (sh *strictHandler) PatchCategory(w http.ResponseWriter, r *http.Request, id EntityId, params PatchCategoryParams) {
+	var request PatchCategoryRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchCategoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PatchCategory(ctx, request.(PatchCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchCategoryResponseObject); ok {
+		if err := validResponse.VisitPatchCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListCollections operation middleware
@@ -5044,150 +5188,6 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
-// ListSavedSearches operation middleware
-func (sh *strictHandler) ListSavedSearches(w http.ResponseWriter, r *http.Request) {
-	var request ListSavedSearchesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListSavedSearches(ctx, request.(ListSavedSearchesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSavedSearches")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSavedSearchesResponseObject); ok {
-		if err := validResponse.VisitListSavedSearchesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateSavedSearch operation middleware
-func (sh *strictHandler) CreateSavedSearch(w http.ResponseWriter, r *http.Request, params CreateSavedSearchParams) {
-	var request CreateSavedSearchRequestObject
-
-	request.Params = params
-
-	var body CreateSavedSearchJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateSavedSearch(ctx, request.(CreateSavedSearchRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateSavedSearch")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateSavedSearchResponseObject); ok {
-		if err := validResponse.VisitCreateSavedSearchResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteSavedSearch operation middleware
-func (sh *strictHandler) DeleteSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId, params DeleteSavedSearchParams) {
-	var request DeleteSavedSearchRequestObject
-
-	request.Id = id
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteSavedSearch(ctx, request.(DeleteSavedSearchRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteSavedSearch")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteSavedSearchResponseObject); ok {
-		if err := validResponse.VisitDeleteSavedSearchResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetSavedSearch operation middleware
-func (sh *strictHandler) GetSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId) {
-	var request GetSavedSearchRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetSavedSearch(ctx, request.(GetSavedSearchRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetSavedSearch")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetSavedSearchResponseObject); ok {
-		if err := validResponse.VisitGetSavedSearchResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PatchSavedSearch operation middleware
-func (sh *strictHandler) PatchSavedSearch(w http.ResponseWriter, r *http.Request, id EntityId, params PatchSavedSearchParams) {
-	var request PatchSavedSearchRequestObject
-
-	request.Id = id
-	request.Params = params
-
-	var body PatchSavedSearchJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PatchSavedSearch(ctx, request.(PatchSavedSearchRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PatchSavedSearch")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PatchSavedSearchResponseObject); ok {
-		if err := validResponse.VisitPatchSavedSearchResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetSystemStatus operation middleware
 func (sh *strictHandler) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 	var request GetSystemStatusRequestObject
@@ -5523,85 +5523,84 @@ func (sh *strictHandler) Readiness(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7D1dc9s4kn8FxZunO8qSHTuzdp6cODPr2SSTiZy8ZH1bENmSMCYBBgAVa13+71cA+AGKIEXqK5qte0ks",
-	"EUQD3Y1Gf+vJC1icMApUCu/qyZsDDoHrP9/e4Zn6PwQRcJJIwqh35f2RMgkhCiEgMY4QB8FSHgBaABdq",
-	"hO+JYA4xVm/KZQLelSckJ3TmPT8/+16COY5BZiDesCiCQM18G6rPREH4lgJfer5HcazeDuwx9uw/cZh6",
-	"V95/DcsdDM1TMXxLJZHL29BTMIsPOYQEy3kJgKhpOXxLCYfQu5I8hY3A3IYQJ0wCDZb/gGUBzGC0BGcN",
-	"G6hxm8L+/Pn2xsCdvscymDcDnA7MgDZICZYSuHr9f//pfT0dXN5/HQ0u7//7n95Pnl8jpO/9g9BGij2o",
-	"Z1238R5CgvVsatqPeAZN0ybqmT1tCFOcRtK7OvW9GD+SOI29q/OL0YuLy8uXZz+/+Hl07nsxoebBabEN",
-	"QiXMgBcAx+TfrUD1cyfgs3ML8ovRaC24P/TsDbC+VYDE+PEd0Jmce1fno8uXLiKM8QLCMWAezJvPj6gM",
-	"2oizxwDN0wNUZ7XWfXr2N+eyGZeN06lnXRepJ1IzqrPwUR3qnZ/w7JQ9m/dByNcsJKCF1wc9uRKgVALV",
-	"O8JJEpEAK2E1/FMwqr7rBkdNdkuTVJbAysWab0TCqDCgX6fRwxsWx5iGO1uBPadeQ1XuX0sWkwBxSCIc",
-	"QAxUKtmvToE6RZxNIohb1pKYEf/Tb035vI71ZI/QDUhMIqHZIHutxFB+c+jVhCFRf+PoI2cJcKnJOMWR",
-	"AN9LrK+eqlfO1ZM3ZTzG0hzll+eedeYvR6OfTy8vzy7Ofz4fXV6eVgUATaMITyLIWW5VIPgekRDfhhqo",
-	"+lN0P5Z6EbfmnYtM8mQfS9GDOcfqcKWUfEshe1xyVM5jX4t13BevssmfEGjirjBbDzxus7vKDp59T82L",
-	"S5J0uhntHdrv+2v3+x4kDrHER8043RH7xShnECoW6MU7ihJ4thMidmRD4RUg/SpCm4h1h2figJy51bnz",
-	"vZiF+toAqoj91cskqndfuyoPjnqDc73AArYL6VsI1gXwzzxyGAe+uqV77E+t9w1LzU1TnJ2R66zQ7KKu",
-	"Qcxtlm6npyZStFqhJy+nshfWjrrNRGpvMeh7uYm2brxF1XbhWUzYvkFzM28sQfss1/diiCeZUdn2kjoA",
-	"2sZY3aEFt5zMvb84iUDC5yRiuC/1ZkAzRHbmOW0yy6oM6AERpDHiY0ILrdwhaBSMD6nadabCZ1fRaNTB",
-	"qLHxaE3kG+AuJJYitITQdAGtALBQmKPGBeGGiCTCyzvgcV8OTDkHKj80CQ3D+42PtdjsZV1V2NAC7tqW",
-	"7crYVLmoC0iF+qPVdDKDounWqFgFT03zWeNTwz1jCBg1d2tlCu/WgEaSBA8ChWRBQgjRZIk0q45Go1fo",
-	"9u3bt4OfL84RZykNCZ0hRqMlwhLJOREoSScRCZAwENBEDcJ8eeL5JZpClqpVNiKAmjPU/1oUv+AF40Ta",
-	"3DlhLAKshUmEhfxC4Pu1rFAtxBIGksQtKypRGBcum+6+Hd9LmJDNl3/CWQBCEDobSyxXFCQcKhUmJvp5",
-	"k6LUXU26w+adFT031RIdwhbUbK1B+N6CwPdCb9no1IzWCmGtmJRUqh6SykYzzPmrXlaLjewlV/infpbq",
-	"ZCwx5JJmxW3cX3nvTu3c5Fkld5IBbheNieUf7O7p841bzHk/MImj23zh7YqrHqsQtHZskx1VAvNz/6nl",
-	"0bTmd5HnNzb5BAGQRPYk0J9s0l093dawN8Bc639vy6lcmnymD5R9p57v3cGj9HzvNjZ4+UJCYJ7vXach",
-	"YU4hc/ROgQOai90t9NKz2Q9tudVm+ZPPsnPXrMmurJI26VEf8ILMNNe94YAlhL1pSiU8yu5cDo8J4SD6",
-	"3C0bmHoNUqfVmiu3Yq+yHWm/czIj23pVu7LmQ19N45tT8OpAw7WQ66bSIZrr8Z16h7NUNlgBq6GXrrux",
-	"XvzSW3lovFVEFlLpFC2xecHsMJvASXQgs/mE8d6Gp2al0K2F0uLs1ITheinHCuZrD6isMKtRQUluKPST",
-	"rAmHBWGp2HjR+qrteYvnKCy2nE9TWU+BTWt/bkJ+L3FyrEeX8RA4hNu7Zs+MX6GDP7Zkp6od+AkiLMkC",
-	"EE4S9PnTO/SdyDmakkgCF0OlRQ1FwFkUoUyCvkKUIXiUwCmO1Bsn6DqK2HeB5BxQAjwAKgdAA6YMyuzS",
-	"R58pUV8gLZ5OjDaQ328vLy5evHTcDN+6xIe3kVGZmFkTyt1C7GRIb+BTK67dk1Hj7VS+tabvRkpJdvdo",
-	"4N0C+zUdxp6iAWnGISmOVjmdkgg2dmMGEQEqfyERdFeGFEAHvU5HZ+drCTYldAY84YTKlewYlRaDB9P7",
-	"p5fnzz+51DaRWYtVafKOxEQaP5KSBgGjUzJLuREEal/KJEMcZMppOUwAXwB/hbKEE3Q2Qr+S1xVH0pbO",
-	"v1X/o41nC4XZttp9uRf9PLmGIVxT/p5YXvI+XGJ0+T5K9gZ6+VzKRHk3UlFxClxcXlqoPhs5LfrNwjc6",
-	"16gJE+a8NZy/Eqdi1a2WgHZdagvAhDQ0xTGJIHSYv602hMicPRZqioX7FlnWWRhWHkkvGRZCg29YbRJo",
-	"sOo4qo1cdQ6FRezKIRogCt9y3qoS94FVw4JTTXWyk1jHhuduNpRERm6USY6DHjLWvL/O4NRPc6jFqn1D",
-	"uBKmiyMKa6wfS0Qw7WXoscQ+GjiKjGfU8z1MjQLu9AhxMpv3giOzeNTa8TpwVT90zTjaINJFYZa7Puom",
-	"Wpcw1y4ye1a2aIF1bXVzzTAsA4Ldl21HER0nt19o5lC6qSu4K4Bb3oa6QNjEOVJRauuRERyR0EQHVm8e",
-	"/UhbYxwEixb64qEAofiXMmvhu/Os7TBZo1y5tXO/yiKraKvvqBpiaYtzWFx7dFkf9onaIu3DmuZjno3e",
-	"usGYUPvb0/9QS66OqMxkLraUBeNuQASeX3y8FkG+rZssynYD9e/yYVmA7gaqn83jT5iGLHYeqvFSSIhL",
-	"bbYHT+IkqYuUcuaQiId1SmvVRHoPWGiLKMAJDohcIsYRPKocYiJRakivnSyEToGrkeMXaMoBBiLBqgQF",
-	"RymceA6kG8W+VQJGZMIxX3Y/YN9SSKFNA1wT21tdo5m/ZY0rh9PC/+rLqxu2d5cvPKOQ6yxndT99IrK9",
-	"LsJD5uM17O/oxLDOSdhc/N5hHXAnQpJgwzhbjRqpwDPYd6pCRi4Llmt7Gpv2ItJUE7vul7ke/HL/9Lfn",
-	"gf3xvM/H0zO3W8cI5ted7ra+h6MM3wnFtN31U7OosXltrW6tUVbAcOJZz/d7KgMWw0Yp1X3kwH7TBIqt",
-	"9kZii6skc4/4WVKS60o12TUbJjMUL+eraKbSR8zlhsmgO0z/9D0xx2cXL+sez9dYwMtzNP779eDs4qWP",
-	"KJMIU6SqSk/a/KY1QeN2e1QIpFPsTCx7SnjcxYFVSVQVWYWf2cp63I9LzuqB/okSHt3ZdxOf91p3/no/",
-	"PXDO+Jsml5rtVF/nNa893yj9ubv47CVPFP2Ly82V98XluDtH1nO010scfYBdiWmczTiIqlvPfauWWaLb",
-	"nB7tnzXyjUMAZFFxC5sPWmkMKxl+PbzF+ubJ2d9fF2WwsG/Tya/mfuc+5+YccINmsVmGT8/DakVxOpIh",
-	"xo8fMcdRBNEdx1RMs/KFdmm7+TW4L62iqqWWRC7ANmy1ijMX/SxbaHe57tVSuH2aObuwZprNGDWc0Cmr",
-	"X7xjQmcRDEyIHUUswBHS3hSUWYEn6DWhmC8R0DBhhEqBJssEC4F+G//+AU2I1nZOCo/9lTIvkCKVQNcf",
-	"b61lXXmnJ6OTUcaYFCfEu/JenIxOXhjlfK7RNsQJGS5Oh+XllBXDyJpR5b0jQr6xxq0UPp+NRr0Knjvx",
-	"e7WSaIXZa4XHeQEQCgmHQDK+NJkhLApByIGCiHSdmzCBpKxVgHsJxeasUuc8m/2rx/gMU/JvbHJ6shz6",
-	"Os6MgHtjVzDZbTa+ukGXQ4YrnSue7+1q92Xz2q2CeF3A7j3XyHW6s/r0euWcizhG1qNKOZejp4kLUDZs",
-	"+NbY4jsm3rPvOgfDJxI+myOseKpO2xv9/Ta0zbqDGKJWaHNelx2/cpYmiEPMFhAiTEOU1cLNSSJQEAHm",
-	"EL7KxAkHiQmFcPd87hQNv4LcAg+m6s/vNE7fSM/3W8qebsycVUk6BU0+RhMiwTNCNXNnJDkWzu5LifKO",
-	"vFevZg6VKq0/aYVwZ2y/G1m2D/K7CG82f+RCrLhZG6/xsu6kD+FMh5wOBzVLGV07rtokp8MLlaZUXQDo",
-	"BEd/DxKoA2yAcL+SyqqYblaFTFYsaCEFW18HAZY4YjMHvw0nafQwqNaIu3WiT6arwkobmN0rRjtsvVMV",
-	"CSsdgNwUbsdtpaPPnmkSW7VRaylSFFIdMT2KNf4VqZGXw66lhG6dcsRU0Ov7i1Ggm0qv3Q87VObPdoZ3",
-	"q+zTIfP/TsIQKNJmrrZ7VRHwJAJtHNA0UZh1mhZqwwhHOnCC8ESodW5LBY3idUZDhum93pAuTJkN0xDh",
-	"BSYRnpCIyOUP0+RKht2Hvq5zfnbA0ruXIhvI8b1yRdZHL78v7YZ6R8AbTmE2nFotJbbhndRxQMcgrVYD",
-	"m3JAHydua4eMVSdsOdjtgv3xDPULUeVmOYlQkYp/lJwkSEwizBvtxl9BjrMhm4sp/y/mDGozscY4BkQZ",
-	"hTiRSyTxbHB7gwRIBI9BlOreM1la0L5JpxJzxbYSoEEfDRgPVdLiYSQALIDKDRM08nePVRoUurnqRaRT",
-	"I3VvFqSoBxzp5R+XdPiTTTIOCzANIGq2W97o57+xSW/ZUPQH7nDmndbNnqhYzbdyugKVtvydUV0OyLE5",
-	"54fT9n8BGuiMXIX5COcxMqeCf71b3V7lkoi637FkFw6SL5u55ZN6/OOZ5VCUusnMMIOVPSGfFg0EBlnR",
-	"e4ubwcTirE4r5o1jdTdU+yN0Eue7C27W+9G0kFg3SUCC4kTM2fYHrSTqWmKbg0ftliBNalzZN2Sr8+fq",
-	"EZ9lmu7gRxv2KdtLBDhI+U41lijwiIiR77phgyHv3qhaEKp0VDWRsCzD3pyE+8RwuT4Hhk3XF6y6c2iP",
-	"H2Lmln2FshJkhKdSHSOlEqEQL3eQrlGgtopyTdaB0CEoaI+ZWcEqOEzyS6X+q0f2i72pMhXmsCkv9tqP",
-	"91apVtgd9FpxFB62JM3oLGqUC9tjCzhXT1FHL/tWHNIrc0bHrfPMmVfaPy5QSoM5prNDpshUd7w32Vtj",
-	"6pXk/+Njpb25vXfHY7sXP7Wy3AO7KdawiUq0GejeyWkSYgko4aB73gh0Pb57hZTSmT/ioBJTxTFKJl1E",
-	"OyybcTSeTbvadp9Yt+G4BL7pMo54SiWJYZjlBWe+420RZdBRRZFyXIq8QLEVR3Yl42E0IBtiFxXo14hN",
-	"tF6ZUinQjLM0MR2b4BEHElEcb4/DZmbLQ/uNKmQW0j8I3jbLlz6sknin27j8ByZEW2XMLUqd6WJzbCJT",
-	"jShUuNYc0E3I1ycUdNyJohYdXBmiEs90hoGQJgUDS5ipgoSshOMYL0tT4TrQdUJrjGGr5PpAxrAFsYto",
-	"+2jqgoe6ZFL/BoRuTzEnQpeFmPYVZH/u2AyXdoFXmySs1HWJI7aYzULFoa3llXrBFg9sgfEdB2O6r8DU",
-	"bDKKiAaL8HdMpI4GS8bxTKnLAaMBiUgRtDkAB661yk0Iz2zT+//AWiWwZtLpCM27Fsq1KXV7jLg1Oxgq",
-	"UuSH0rAqfjMeVFLXYCVi7CFNlGKuZf+J4dV/kXDHiNrYNb7mHA3zvpy2XF9xcufEGTyAcj5pdhOqY3W0",
-	"VEGFPCkCSYYyELc3JuVseYI+me5rqitDlpc5MJgzQ1UCAUtn81X0oQlMGVcSZpqqOnD1ftaqHBXcgh5g",
-	"+SojhIGHRMoXRJn2OaW0swxHWoNhKztR7EMYVUWoKxKk+vtrBw/u7v7CW9nRgT00a09ZLmT0v68K4lGG",
-	"IkbVD2XBIxFyT1dhy7q+ACdTAiEiNGCx4kPTo0AJgLJ1wQ+8B4e6M8HwyTRpUNeiemEOOJLzYUQW0KL8",
-	"LoCCaNJ5az+EHIAQCOspGx0xGVxNxUbA6lYknSGP/3hHJPiFypFwmEaqI6o+0QrxC+MTVyCffe9i9GIH",
-	"HiVdezp8wkKAvM0NyIoIcPwCeDZ66x/bb/iJ/U/KyV/52fJaP4z1P86/0cufacxCfQ4GY0KDjRfxgVHY",
-	"biXvd7KO9Zi8f35+/r8BAA==",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -31,7 +31,7 @@ func TestHTTPNavigationRejectsMixedFilterSourcesWith400(t *testing.T) {
 	for _, source := range []string{`"q":"cat"`, `"kind":"Image"`} {
 		t.Run(source, func(t *testing.T) {
 			h := setup(t)
-			p := decode[api.Problem](t, h.request("POST", "/api/v1/navigation-contexts", `{"origin":"/library","savedSearchId":1,`+source+`}`, "Idempotency-Key", firstKey), 400)
+			p := decode[api.Problem](t, h.request("POST", "/api/v1/navigation-contexts", `{"origin":"/library","categoryId":1,`+source+`}`, "Idempotency-Key", firstKey), 400)
 			if p.Code != "filter_source_conflict" {
 				t.Fatal(p)
 			}
@@ -197,29 +197,29 @@ func TestHTTPMetadataVersionsBulkRollbackAndCollectionRemoval(t *testing.T) {
 	}
 }
 
-func TestHTTPSavedQueryRenameNameOnlyAndNullableKind(t *testing.T) {
+func TestHTTPCategoryRenameNameOnlyAndNullableKind(t *testing.T) {
 	h := setup(t)
 	seedReady(t, h.s)
 	decode[api.TagCommand](t, h.request("POST", "/api/v1/tags", `{"name":"a"}`, "Idempotency-Key", firstKey), 201)
 	decode[api.Item](t, h.request("PATCH", "/api/v1/items/1", `{"tagIds":[1],"collectionId":null}`, "If-Match", `"1"`), 200)
-	created := decode[api.SavedSearchCommand](t, h.request("POST", "/api/v1/saved-searches", `{"name":"A","queryText":"a && !x","mediaKind":"Video"}`, "Idempotency-Key", secondKey), 201)
+	created := decode[api.CategoryCommand](t, h.request("POST", "/api/v1/categories", `{"name":"A","queryText":"a && !x","mediaKind":"Video"}`, "Idempotency-Key", secondKey), 201)
 	before, _ := json.Marshal(created.Resource.QueryAst)
 	decode[api.Tag](t, h.request("PATCH", "/api/v1/tags/1", `{"name":"x"}`, "If-Match", `"1"`), 200)
-	page := decode[api.ItemPage](t, h.request("GET", "/api/v1/items?savedSearchId=1", ""), 200)
+	page := decode[api.ItemPage](t, h.request("GET", "/api/v1/items?categoryId=1", ""), 200)
 	if page.TotalItems != 1 || page.Items[0].Id != 1 {
 		t.Fatal(page)
 	}
-	renamed := decode[api.SavedSearch](t, h.request("PATCH", "/api/v1/saved-searches/1", `{"name":"Renamed"}`, "If-Match", `"2"`), 200)
+	renamed := decode[api.Category](t, h.request("PATCH", "/api/v1/categories/1", `{"name":"Renamed"}`, "If-Match", `"2"`), 200)
 	after, _ := json.Marshal(renamed.QueryAst)
 	if !bytes.Equal(before, after) || renamed.MediaKind.IsNull() || renamed.QueryText != "x && !x" {
 		t.Fatal(renamed)
 	}
-	cleared := decode[api.SavedSearch](t, h.request("PATCH", "/api/v1/saved-searches/1", `{"mediaKind":null}`, "If-Match", `"3"`), 200)
+	cleared := decode[api.Category](t, h.request("PATCH", "/api/v1/categories/1", `{"mediaKind":null}`, "If-Match", `"3"`), 200)
 	if !cleared.MediaKind.IsNull() {
 		t.Fatal("NULL kind ignored")
 	}
 	decode[api.Problem](t, h.request("PATCH", "/api/v1/tags/1", `{"name":"stale"}`, "If-Match", `"1"`), 412)
-	w := h.request("DELETE", "/api/v1/saved-searches/1", "", "If-Match", `"4"`)
+	w := h.request("DELETE", "/api/v1/categories/1", "", "If-Match", `"4"`)
 	if w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}

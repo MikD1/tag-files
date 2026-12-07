@@ -1,4 +1,4 @@
-// Package organization owns tag identity, bound saved searches and collections.
+// Package organization owns tag identity, category queries and collections.
 // Mutations receive a transaction from their command owner, allowing metadata
 // and HTTP idempotency results to commit together without nested transactions.
 package organization
@@ -38,15 +38,15 @@ func CreateTag(ctx context.Context, tx *sql.Tx, name string) (dbgen.Tag, error) 
 	if err != nil {
 		return tag, err
 	}
-	queries, err := q.ListSavedSearches(ctx)
+	categories, err := q.ListCategories(ctx)
 	if err != nil {
 		return tag, err
 	}
-	for _, saved := range queries {
-		if saved.ValidationState == "needs_review" {
+	for _, category := range categories {
+		if category.ValidationState == "needs_review" {
 			continue
 		}
-		ast, err := SavedAST(saved)
+		ast, err := CategoryAST(category)
 		if err != nil {
 			return tag, err
 		}
@@ -57,7 +57,7 @@ func CreateTag(ctx context.Context, tx *sql.Tx, name string) (dbgen.Tag, error) 
 		if !changed {
 			continue
 		}
-		if _, err := updateBoundSearch(ctx, q, saved, expanded, tags); err != nil {
+		if _, err := updateCategoryQuery(ctx, q, category, expanded, tags); err != nil {
 			return tag, err
 		}
 	}
@@ -87,22 +87,22 @@ func RenameTag(ctx context.Context, tx *sql.Tx, id, version int64, name string) 
 	if err != nil {
 		return tag, err
 	}
-	queries, err := q.ListSavedSearches(ctx)
+	categories, err := q.ListCategories(ctx)
 	if err != nil {
 		return tag, err
 	}
-	for _, saved := range queries {
-		if saved.ValidationState == "needs_review" {
+	for _, category := range categories {
+		if category.ValidationState == "needs_review" {
 			continue
 		}
-		ast, err := SavedAST(saved)
+		ast, err := CategoryAST(category)
 		if err != nil {
 			return tag, err
 		}
 		if !search.UsesTag(ast, id) {
 			continue
 		}
-		if _, err := updateBoundSearch(ctx, q, saved, ast, tags); err != nil {
+		if _, err := updateCategoryQuery(ctx, q, category, ast, tags); err != nil {
 			return tag, err
 		}
 	}

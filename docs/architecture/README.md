@@ -38,8 +38,8 @@ storage over signed control and rejects a different reported stable release.
 backend. Browsers load media through `/media/{assetId}` application URLs, which
 support GET, HEAD, byte ranges and conditional requests.
 
-**Modular monolith.** Domain packages own catalog, organization (tags, saved
-searches, collections), search, navigation, command receipts, ingestion,
+**Modular monolith.** Domain packages own catalog, organization (tags, categories,
+collections), search, navigation, command receipts, ingestion,
 posters, cleanup and deletion rules; `mediaserve` and `capacity` own media
 delivery and admission. HTTP handlers adapt them to the API; `store` adapts
 SQLite and `objectstore`/`objectio` adapt S3. `application` coordinates startup,

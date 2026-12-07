@@ -2,9 +2,9 @@
 
 Tag Files is a single-user photo and video library that runs on the owner's
 machine and is used in a browser on the same machine. Media are organized with
-tags, one optional collection per item, and saved tag searches called
-Categories. The interface is English and always dark. Items have no titles or
-file names in the UI: the content and its tags are the focus.
+tags, collections and categories. Each item can belong to one collection. The
+interface is English and always dark. Items have no titles or file names in the
+UI: the content and its tags are the focus.
 
 ## Pages
 
@@ -15,17 +15,16 @@ file names in the UI: the content and its tags are the focus.
 | `/uploads` | Queue of unfinished and failed uploads |
 | `/tags` | Tags with usage statistics; create and rename |
 | `/collections` | Collections with covers; create, rename, delete |
-| `/categories` | Categories (saved searches); create, edit, delete |
+| `/categories` | Create, edit and delete categories |
 
-API names differ in places: Categories are `saved-searches` (`savedSearchId`),
-Photos are `kind=Image`, the viewer's `/content/:id` is `/items/{id}`, and
-Similar uses `/items/{id}/similar`.
+The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
+`/items/{id}/similar` for Similar.
 
 ## Library
 
 - The URL holds the state: `q`, `photos=1`, `videos=1`, `sort`, `page`, `seed`,
-  `collectionId`, `savedSearchId`. A category cannot be combined with a query or
-  type filter.
+  `collectionId`, `categoryId`. When a category is selected, the API filters by
+  its stored query and media kind.
 - Grid and list pages show up to 300 ready items, including in search results,
   categories and collections.
 - Sorts: upload date, video duration and view count, each ascending or
@@ -66,7 +65,9 @@ Similar uses `/items/{id}/similar`.
 
 ## Categories
 
-- A category is a name, a tag query and an optional media kind.
+- A category has a name, a tag query and an optional media kind. The API
+  exposes categories at `/api/v1/categories`. Opening a category in the library
+  uses a URL such as `/library?categoryId=12`.
 - The query is stored bound to tag IDs, so tag renames keep it working. Changing
   only the name or kind keeps the binding; editing the query text binds it again.
 - A query term with no matching tag stays unresolved until a tag with that name

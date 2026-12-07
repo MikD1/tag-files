@@ -25,7 +25,7 @@ Categories are created on the Categories page by typing a query. A shortcut in t
 
 ## Spec
 
-- The saved-searches API exists. The library URL holds `q`, `photos` and `videos`.
+- The categories API exists. The library URL holds `q`, `photos` and `videos`.
 - Docs: `docs/product/README.md`.
 
 ## Plan
