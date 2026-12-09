@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"strconv"
+
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 // FFmpeg 8 exposes a grid's coded side data internally but ffprobe omits it.
@@ -251,7 +253,7 @@ func gridTransforms(properties []isoBox) ([]string, int64, error) {
 				filters = append(filters, "hflip")
 			}
 		case "clap", "iscl":
-			return nil, 0, ErrUnsupportedCodec
+			return nil, 0, uploadprogress.Reason(ErrUnsupportedCodec, "heic_crop")
 		}
 	}
 	return filters, rotation, nil
@@ -267,27 +269,27 @@ func heifConversionProfile(properties []isoBox) error {
 			switch string(property.data[:4]) {
 			case "prof", "rICC":
 				// This conversion does not carry an ICC profile into PNG yet.
-				return ErrUnsupportedCodec
+				return uploadprogress.Reason(ErrUnsupportedCodec, "heic_icc")
 			case "nclx":
 				if len(property.data) < 11 {
 					return ErrInvalidMedia
 				}
 				transfer := binary.BigEndian.Uint16(property.data[6:8])
 				if transfer == 16 || transfer == 18 {
-					return ErrUnsupportedCodec
+					return uploadprogress.Reason(ErrUnsupportedCodec, "heic_hdr")
 				}
 			default:
-				return ErrUnsupportedCodec
+				return uploadprogress.Reason(ErrUnsupportedCodec, "heic_profile")
 			}
 		case "pasp":
 			if len(property.data) != 8 {
 				return ErrInvalidMedia
 			}
 			if binary.BigEndian.Uint32(property.data[:4]) != binary.BigEndian.Uint32(property.data[4:]) {
-				return ErrUnsupportedCodec
+				return uploadprogress.Reason(ErrUnsupportedCodec, "heic_pixels")
 			}
 		case "clap", "iscl":
-			return ErrUnsupportedCodec
+			return uploadprogress.Reason(ErrUnsupportedCodec, "heic_crop")
 		}
 	}
 	return nil

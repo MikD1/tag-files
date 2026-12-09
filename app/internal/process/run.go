@@ -4,6 +4,7 @@ package process
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -43,6 +44,8 @@ type Command struct {
 	Path      string
 	Args, Env []string
 	Dir       string
+	// A streaming consumer replaces stdout capture and must bound its own memory.
+	Stdout io.Writer
 }
 type Limits struct {
 	StdoutBytes, StderrBytes  int

@@ -731,8 +731,34 @@ export interface components {
             collectionId?: number | null;
             jobId?: components["schemas"]["UUID"];
             progress?: number;
+            activity?: components["schemas"]["UploadActivity"];
             errorCode?: string;
             parts: components["schemas"]["UploadPart"][];
+        };
+        /** @description Server-side work for the current job attempt. Counts describe the current stage or the recorded failureStage during failure or retry wait. */
+        UploadActivity: {
+            /** @enum {string} */
+            stage: "queued" | "retry_wait" | "checking_capacity" | "assembling" | "verifying_upload" | "copying_source" | "inspecting" | "decoding" | "converting_image" | "encoding_video" | "verifying_media" | "preparing_output" | "hashing_output" | "saving" | "verifying_result" | "publishing" | "failed";
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * Format: int64
+             * @description Zero before the first attempt starts.
+             */
+            attempt: number;
+            /** Format: int64 */
+            completed?: number;
+            /** Format: int64 */
+            total?: number;
+            /** @enum {string} */
+            unit?: "bytes" | "microseconds";
+            /** Format: date-time */
+            retryAt?: string;
+            failureStage?: string;
+            /** @description Diagnostic from the server with only approved facts about the failed operation. */
+            detail?: string;
+            /** Format: date-time */
+            failedAt?: string;
         };
         UploadPart: {
             partNumber: number;

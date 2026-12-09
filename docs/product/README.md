@@ -97,14 +97,19 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
 - Files are chosen in the browser, optionally with a target collection; tags
   are added after upload. Only photos and video are accepted. Limits and
   conversions: [media pipeline](../architecture/media-pipeline.md).
-- Row states: Checking file, Uploading, Queued, Processing, Error, Choose file,
-  Cancelling. A finished upload disappears from the queue and its item appears in
-  the library; there is no upload history.
+- Upload progress follows the current stage. After transfer, the row shows when
+  the server is waiting, verifying the upload, preparing media or saving it.
+  Measured stages show bytes or video time and a percentage. Once enough progress
+  is available, the row estimates the time left in that stage. Queue entries
+  show elapsed time and automatic retries show a countdown.
+- A finished upload disappears from the queue when its item appears in the library.
 - Uploads resume after a reload or restart: choosing the same file again (same
   size and SHA-256) skips parts already stored. Commands saved in the browser are
   not resent after 6 days.
-- A failed upload shows its error code and stays until it is retried or
-  canceled. Any upload can be canceled.
+- Select an error row or use **View error details** to see the cause, suggested
+  action and available diagnostics. Copy the upload, job or request ID to find
+  the corresponding app logs. Server failures stay available after a reload and
+  remain in the queue until retried or canceled. Any upload can be canceled.
 
 ## Preferences
 

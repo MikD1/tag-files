@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/big"
 	"os"
 	"os/exec"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/process"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrUnsupportedMedia = errors.New("unsupported media type")
@@ -64,6 +64,7 @@ type Info struct {
 	ContentType, VideoCodec, AudioCodec, SampleAspectRatio string
 	Width, Height, Rotation                                int64
 	DurationTicks                                          *int64
+	progressMicros                                         int64
 	VideoIndex, AudioIndex                                 int
 	grid                                                   *tileGrid
 	bakeOrientation                                        bool
@@ -79,6 +80,7 @@ type probeStream struct {
 	Codec         string `json:"codec_name"`
 	Type          string `json:"codec_type"`
 	Width, Height int64
+	StartTime     string           `json:"start_time"`
 	DurationTS    json.Number      `json:"duration_ts"`
 	TimeBase      string           `json:"time_base"`
 	Duration      string           `json:"duration"`
@@ -93,9 +95,10 @@ type probeDocument struct {
 	Streams []probeStream `json:"streams"`
 	Groups  []probeGroup  `json:"stream_groups"`
 	Format  struct {
-		Name     string            `json:"format_name"`
-		Duration string            `json:"duration"`
-		Tags     map[string]string `json:"tags"`
+		Name      string            `json:"format_name"`
+		StartTime string            `json:"start_time"`
+		Duration  string            `json:"duration"`
+		Tags      map[string]string `json:"tags"`
 	} `json:"format"`
 }
 
@@ -170,33 +173,39 @@ func localFile(path string) (string, error) {
 func (p *Processor) inputArgs() []string {
 	return []string{"-max_alloc", "268435456", "-threads", strconv.Itoa(p.config.Threads), "-max_pixels", strconv.FormatInt(p.config.MaxPixels, 10), "-protocol_whitelist", "file", "-format_whitelist", inputFormats, "-codec_whitelist", inputCodecs, "-probesize", "8388608", "-analyzeduration", "5000000", "-max_streams", strconv.Itoa(maxMediaStreams)}
 }
+func mediaCommand(path string, args []string) process.Command {
+	return process.Command{Path: path, Args: args, Env: []string{"AV_LOG_FORCE_NOCOLOR=1", "LC_ALL=C"}}
+}
 func (p *Processor) invoke(ctx context.Context, path string, args []string) (process.Result, error) {
-	return process.Run(ctx, process.Command{Path: path, Args: args, Env: []string{"AV_LOG_FORCE_NOCOLOR=1", "LC_ALL=C"}}, process.DefaultLimits())
+	return process.Run(ctx, mediaCommand(path, args), process.DefaultLimits())
 }
 func (p *Processor) Probe(ctx context.Context, path string) (Info, error) {
 	path, err := localFile(path)
 	if err != nil {
 		return Info{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, p.config.ProbeTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, p.config.ProbeTimeout, uploadprogress.Reason(context.DeadlineExceeded, "probe_timeout", int64(p.config.ProbeTimeout.Seconds())))
 	defer cancel()
 	args := append([]string{"-v", "error"}, p.inputArgs()...)
 	// Probing can open one decoder per HEIF tile; avoid a thread pool per tile.
 	args = append(args, "-threads", "1")
-	args = append(args, "-show_entries", "format=format_name,duration:format_tags=major_brand:stream=id,index,codec_name,codec_type,width,height,duration_ts,time_base,duration,sample_aspect_ratio,color_transfer:stream_disposition=default,attached_pic,dependent:stream_side_data=rotation:stream_group=index,id,nb_streams,type:stream_group_components:stream_group_disposition=default,attached_pic:stream_group_stream=index", "-of", "json", path)
+	args = append(args, "-show_entries", "format=format_name,start_time,duration:format_tags=major_brand:stream=id,index,codec_name,codec_type,width,height,start_time,duration_ts,time_base,duration,sample_aspect_ratio,color_transfer:stream_disposition=default,attached_pic,dependent:stream_side_data=rotation:stream_group=index,id,nb_streams,type:stream_group_components:stream_group_disposition=default,attached_pic:stream_group_stream=index", "-of", "json", path)
 	result, err := p.invoke(ctx, p.config.FFprobe, args)
 	if err != nil {
 		if ctx.Err() != nil {
-			return Info{}, ctx.Err()
+			return Info{}, context.Cause(ctx)
 		}
+		reason := "probe_exit"
 		cause := ErrUnsupportedMedia
 		if strings.Contains(string(result.Stderr), "Codec") && strings.Contains(string(result.Stderr), "whitelist") {
 			cause = ErrUnsupportedCodec
+			reason = "probe_codec"
 		}
 		if result.StdoutTruncated || strings.Contains(string(result.Stderr), "max_pixels") || strings.Contains(string(result.Stderr), "max_streams") {
 			cause = ErrResourceLimit
+			reason = "probe_limit"
 		}
-		return Info{}, fmt.Errorf("%w: %s", cause, result.Stderr)
+		return Info{}, ffmpegFailure(result, err, cause, reason)
 	}
 	var document probeDocument
 	if json.Unmarshal(result.Stdout, &document) != nil || len(document.Streams) > maxMediaStreams || len(document.Groups) > maxMediaStreams {
@@ -227,10 +236,10 @@ func (p *Processor) Probe(ctx context.Context, path string) (Info, error) {
 		}
 	}
 	if video == nil {
-		return Info{}, ErrUnsupportedMedia
+		return Info{}, uploadprogress.Reason(ErrUnsupportedMedia, "no_visual_stream")
 	}
 	if video.Width < 1 || video.Height < 1 || video.Width > 32768 || video.Height > 32768 || video.Width > p.config.MaxPixels/video.Height {
-		return Info{}, ErrResourceLimit
+		return Info{}, uploadprogress.Reason(ErrResourceLimit, "dimensions_limit", video.Width, video.Height, p.config.MaxPixels)
 	}
 	info := Info{Kind: domain.Video, ContentType: "video/mp4", VideoCodec: video.Codec, Width: video.Width, Height: video.Height, VideoIndex: video.Index, AudioIndex: -1, SampleAspectRatio: video.SAR}
 	if grid != nil {
@@ -265,8 +274,11 @@ func (p *Processor) Probe(ctx context.Context, path string) (Info, error) {
 			return Info{}, err
 		}
 		if info.ContentType == "image/heic" {
-			if auxiliary || video.Transfer == "smpte2084" || video.Transfer == "arib-std-b67" {
-				return Info{}, ErrUnsupportedCodec
+			if auxiliary {
+				return Info{}, uploadprogress.Reason(ErrUnsupportedCodec, "heic_auxiliary")
+			}
+			if video.Transfer == "smpte2084" || video.Transfer == "arib-std-b67" {
+				return Info{}, uploadprogress.Reason(ErrUnsupportedCodec, "heic_hdr")
 			}
 			if err := heifConversionProfile(properties); err != nil {
 				return Info{}, err
@@ -277,7 +289,7 @@ func (p *Processor) Probe(ctx context.Context, path string) (Info, error) {
 		if side.Rotation != "" {
 			angle, err := strconv.ParseInt(string(side.Rotation), 10, 64)
 			if err != nil || angle%90 != 0 {
-				return Info{}, ErrUnsupportedCodec
+				return Info{}, uploadprogress.Reason(ErrUnsupportedCodec, "rotation")
 			}
 			info.Rotation = ((angle % 360) + 360) % 360
 		}
@@ -294,8 +306,9 @@ func (p *Processor) Probe(ctx context.Context, path string) (Info, error) {
 	}
 	if info.Kind == domain.Video {
 		if video.Transfer == "smpte2084" || video.Transfer == "arib-std-b67" {
-			return Info{}, ErrUnsupportedCodec
+			return Info{}, uploadprogress.Reason(ErrUnsupportedCodec, "hdr_video")
 		}
+		info.progressMicros = selectedDurationMicros(document.Format.StartTime, video, audio)
 		if video.DurationTS != "" {
 			info.DurationTicks, err = durationTicks(string(video.DurationTS), video.TimeBase)
 		} else if video.Duration != "" {
@@ -322,9 +335,9 @@ func (p *Processor) jpegOrientation(ctx context.Context, path string, info Info)
 	result, err := p.invoke(ctx, p.config.FFprobe, args)
 	if err != nil {
 		if ctx.Err() != nil {
-			return Info{}, ctx.Err()
+			return Info{}, context.Cause(ctx)
 		}
-		return Info{}, fmt.Errorf("%w: %s", ErrInvalidMedia, result.Stderr)
+		return Info{}, ffmpegFailure(result, err, ErrInvalidMedia, "orientation_exit")
 	}
 	var document struct {
 		Frames []struct {
@@ -349,7 +362,7 @@ func (p *Processor) jpegOrientation(ctx context.Context, path string, info Info)
 		if side.Rotation != "" {
 			angle, err := strconv.ParseInt(string(side.Rotation), 10, 64)
 			if err != nil || angle%90 != 0 {
-				return Info{}, ErrUnsupportedCodec
+				return Info{}, uploadprogress.Reason(ErrUnsupportedCodec, "rotation")
 			}
 			info.Rotation = ((angle % 360) + 360) % 360
 		}

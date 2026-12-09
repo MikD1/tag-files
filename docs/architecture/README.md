@@ -73,7 +73,9 @@ one-time library pairing and capacity.
 
 **Uploads and media.** Browsers hash files and parts (SHA-256) in a Web Worker
 and upload hash-bound parts through the application; durable jobs verify,
-normalize and publish them. See the [media pipeline](media-pipeline.md).
+normalize and publish them. The uploads queue polls each job's stage, measured
+progress and failure details. Upload IDs link the queue to events in the app
+container log. See the [media pipeline](media-pipeline.md).
 
 **Resource bounds.** Each processing attempt reserves scratch space for source
 and output. Capacity admission checks free bytes and inodes on the metadata,

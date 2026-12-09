@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/store"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrConflict = errors.New("upload generation, state or immutable binding conflicts")
@@ -49,8 +51,9 @@ type Part struct {
 }
 type Session struct {
 	dbgen.UploadSession
-	Parts []Part
-	JobID string
+	Parts    []Part
+	JobID    string
+	Activity *uploadprogress.Activity
 }
 type Batch struct {
 	ID       string
@@ -175,10 +178,43 @@ func sessionParts(ctx context.Context, q *dbgen.Queries, row dbgen.UploadSession
 	}
 	if err == nil {
 		session.JobID = job.ID
+		session.Activity = jobActivity(job)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return Session{}, err
 	}
 	return session, nil
+}
+
+// Scheduling timestamps come from the job so recovery and manual retries immediately
+// replace any stale stage, even when upgrading a job with no recorded measurements.
+func jobActivity(job dbgen.Job) *uploadprogress.Activity {
+	var a uploadprogress.Activity
+	if job.ProgressJson.Valid {
+		if json.Unmarshal([]byte(job.ProgressJson.String), &a) != nil || a.Attempt != job.Attempt {
+			a = uploadprogress.Activity{}
+		}
+	}
+	next, _ := time.Parse(time.RFC3339Nano, job.NextAttemptAt)
+	switch job.State {
+	case domain.JobQueued:
+		return &uploadprogress.Activity{Stage: "queued", StartedAt: next, Attempt: job.Attempt}
+	case domain.JobRunning:
+		if _, ok := uploadprogress.Measurement(a.Stage); !ok || a.StartedAt.IsZero() {
+			return nil
+		}
+	case domain.JobFailed:
+		if a.Stage != "failed" {
+			a = uploadprogress.Activity{Stage: "failed", StartedAt: next, FailedAt: &next, Attempt: job.Attempt}
+		}
+	case domain.JobRetryWait:
+		if a.Stage != "retry_wait" {
+			a = uploadprogress.Activity{Stage: "retry_wait", StartedAt: next.Add(-domain.JobRetryDelay(job.Attempt)), Attempt: job.Attempt}
+		}
+		a.RetryAt = &next
+	default:
+		return nil
+	}
+	return &a
 }
 func partFromRow(part dbgen.UploadPart) Part {
 	return Part{PartBinding: PartBinding{Number: int(part.PartNumber), Size: part.ExpectedSize, SHA256: part.Sha256}, ETag: part.Etag.String, State: part.State}

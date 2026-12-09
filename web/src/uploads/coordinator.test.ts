@@ -154,13 +154,31 @@ describe('browser upload coordinator', () => {
     expect(JSON.parse(storage.getItem(RECEIPT_KEY)!).identities).toHaveLength(0);
   });
 
+  it('keeps the durable job diagnosis when a failed completion receipt is recovered after reload', async () => {
+    const server = new Server();
+    const storage = new MemoryStorage();
+    const operationId = '00000000-0000-4000-8000-000000000099';
+    const failedAt = new Date(Date.now() - 90_000).toISOString();
+    server.sessions = [session({ state: 'failed', errorCode: 'invalid_media', activity: {
+      stage: 'failed', startedAt: failedAt, failedAt, attempt: 2, failureStage: 'verifying_media', detail: 'The video stream contains invalid frame data.',
+    } })];
+    storage.setItem(RECEIPT_KEY, JSON.stringify({ version: 1, maxParallelTransfers: 2, identities: [], commands: [{ kind: 'complete', operationId, createdAt: Date.now(), uploadId, body: { generation: 1, parts: [{ partNumber: 1, etag: 'etag' }] } }] }));
+    server.remember(operationId, { title: 'Upload could not be completed', code: 'invalid_media', traceId: operationId }, 422);
+    const { coordinator } = setup(server, storage);
+    await coordinator.start();
+    expect(coordinator.getSnapshot().uncertainOperations).toBe(0);
+    expect(coordinator.getSnapshot().error).toBeNull();
+    expect(coordinator.getSnapshot().rows[0]).toMatchObject({ status: 'failed', session: { activity: server.sessions[0]!.activity } });
+    expect(coordinator.getSnapshot().rows[0]!.error).toBeUndefined();
+  });
+
   it('retains an expired unknown Create receipt without silently creating another import', async () => {
     const server = new Server();
     const storage = new MemoryStorage();
     storage.setItem(RECEIPT_KEY, JSON.stringify({ version: 1, maxParallelTransfers: 1, identities: [], commands: [{ kind: 'create', operationId: '00000000-0000-4000-8000-000000000099', createdAt: Date.now() - 8 * 86400000, body: { collectionId: null, files: [{ clientFileId: clientId, filename: 'same.jpg', size: 12, fingerprint }] } }] }));
     const { coordinator } = setup(server, storage);
     await coordinator.start();
-    expect(coordinator.getSnapshot().error).toMatch(/retention|review/i);
+    expect(coordinator.getSnapshot().error?.message).toMatch(/retention|review/i);
     expect(coordinator.getSnapshot().uncertainOperations).toBe(1);
     expect(server.creates).toHaveLength(0);
   });

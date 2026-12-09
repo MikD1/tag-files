@@ -4,7 +4,7 @@ VALUES(?,?,?,?,?,?,?) RETURNING *;
 
 -- name: ClaimJob :one
 UPDATE jobs SET state='running',attempt=attempt+1,lease_generation=lease_generation+1,
-    lease_until=sqlc.arg(lease_until),error_code=NULL
+    lease_until=sqlc.arg(lease_until),error_code=NULL,progress_json=NULL
 WHERE id=(
     SELECT available.id FROM jobs AS available WHERE
       (available.state IN ('queued','retry_wait') AND available.next_attempt_at<=sqlc.arg(now)) OR
@@ -23,7 +23,7 @@ WHERE id=sqlc.arg(id) AND lease_generation=sqlc.arg(generation) AND state='runni
 
 -- name: ClaimJobKinds :one
 UPDATE jobs SET state='running',attempt=attempt+1,lease_generation=lease_generation+1,
- lease_until=sqlc.arg(lease_until),error_code=NULL
+ lease_until=sqlc.arg(lease_until),error_code=NULL,progress_json=NULL
 WHERE id=(SELECT available.id FROM jobs AS available WHERE
  ((available.type='complete' AND CAST(sqlc.arg(completion) AS INTEGER)=1) OR
   (available.type='ingest' AND CAST(sqlc.arg(ingest) AS INTEGER)=1) OR
@@ -37,7 +37,7 @@ RETURNING *;
 
 -- name: ReleaseLeasedJob :execrows
 UPDATE jobs SET state='queued',attempt=max(0,attempt-1),lease_until=NULL,
- lease_generation=lease_generation+1,next_attempt_at=sqlc.arg(next_attempt_at),error_code=NULL
+ lease_generation=lease_generation+1,next_attempt_at=sqlc.arg(next_attempt_at),error_code=NULL,progress_json=NULL
 WHERE id=sqlc.arg(id) AND lease_generation=sqlc.arg(generation) AND state='running' AND lease_until>sqlc.arg(now);
 
 -- name: GetJob :one
@@ -64,5 +64,10 @@ DELETE FROM jobs WHERE id=sqlc.arg(id) AND lease_generation=sqlc.arg(generation)
 
 -- name: FailLeasedJob :execrows
 UPDATE jobs SET state=sqlc.arg(state),next_attempt_at=sqlc.arg(next_attempt_at),
-    lease_until=NULL,error_code=sqlc.arg(error_code)
+    lease_until=NULL,error_code=sqlc.arg(error_code),progress_json=sqlc.narg(progress_json)
 WHERE id=sqlc.arg(id) AND lease_generation=sqlc.arg(generation) AND state='running' AND lease_until>sqlc.arg(now);
+
+-- name: RecordUploadProgress :execrows
+UPDATE jobs SET progress_json=sqlc.narg(progress_json)
+WHERE id=sqlc.arg(id) AND lease_generation=sqlc.arg(generation) AND state='running'
+  AND lease_until>sqlc.arg(now) AND type IN ('complete','ingest');

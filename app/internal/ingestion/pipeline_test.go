@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,13 +25,29 @@ import (
 	"github.com/mikd1/tag-files/app/internal/scratch"
 	"github.com/mikd1/tag-files/app/internal/store"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
+
+type ingestMeasurements struct {
+	stages    []string
+	completed map[string]int64
+}
+
+func (m *ingestMeasurements) Stage(_ context.Context, stage string, total int64) {
+	if len(m.stages) == 0 || m.stages[len(m.stages)-1] != stage {
+		m.stages = append(m.stages, stage)
+	}
+}
+
+func (m *ingestMeasurements) Advance(_ context.Context, n int64) {
+	m.completed[m.stages[len(m.stages)-1]] = n
+}
 
 func TestNativeIngestPipelineStreamsVerifiesAndPublishesActualPhoto(t *testing.T) {
 	if os.Getenv("TAG_FILES_MEDIA_INTEGRATION") != "1" {
 		t.Skip("run native ingestion/media integration")
 	}
-	for _, mode := range []string{"ready", "wrong-source", "no-space"} {
+	for _, mode := range []string{"ready", "wrong-source", "no-space", "failed-verification-head"} {
 		t.Run(mode, func(t *testing.T) {
 			db := database(t)
 			var source bytes.Buffer
@@ -86,6 +103,10 @@ func TestNativeIngestPipelineStreamsVerifiesAndPublishesActualPhoto(t *testing.T
 						w.WriteHeader(404)
 						return
 					}
+					if mode == "failed-verification-head" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
 					w.Header().Set("Content-Length", strconv.Itoa(len(stored)))
 				case "PUT":
 					puts++
@@ -116,13 +137,19 @@ func TestNativeIngestPipelineStreamsVerifiesAndPublishesActualPhoto(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = c.ProcessIngest(testContext, job, p, sandbox, testTime)
+			measurements := &ingestMeasurements{completed: map[string]int64{}}
+			err = c.ProcessIngest(uploadprogress.WithObserver(testContext, measurements), job, p, sandbox, testTime)
 			if closeErr := sandbox.Close(); closeErr != nil {
 				t.Fatal("pipeline returned with live scratch", closeErr)
 			}
 			if mode == "wrong-source" {
 				if !errors.Is(err, objectstore.ErrIntegrity) || puts != 0 || tableCount(t, db, "assets") != 0 {
 					t.Fatalf("unverified source published: %v puts=%d", err, puts)
+				}
+			} else if mode == "failed-verification-head" {
+				var remote *objectstore.Error
+				if !errors.As(err, &remote) || remote.Status != http.StatusForbidden || puts != 1 || measurements.stages[len(measurements.stages)-1] != "verifying_result" {
+					t.Fatalf("final HEAD failure captured under wrong stage: %v stages=%v", err, measurements.stages)
 				}
 			} else if mode == "no-space" {
 				if !errors.Is(err, scratch.ErrInsufficientStorage) || gets != 0 || puts != 0 {
@@ -131,6 +158,15 @@ func TestNativeIngestPipelineStreamsVerifiesAndPublishesActualPhoto(t *testing.T
 			} else {
 				if err != nil {
 					t.Fatal(err)
+				}
+				wantStages := []string{"copying_source", "inspecting", "decoding", "preparing_output", "hashing_output", "saving", "verifying_result", "publishing"}
+				if !slices.Equal(measurements.stages, wantStages) {
+					t.Fatalf("ingest stages %v", measurements.stages)
+				}
+				for _, stage := range []string{"copying_source", "preparing_output", "hashing_output", "saving", "verifying_result"} {
+					if measurements.completed[stage] != int64(len(data)) {
+						t.Fatalf("%s measured %d bytes, want %d", stage, measurements.completed[stage], len(data))
+					}
 				}
 				outcome, err := Lookup(testContext, db.Reader(), session.ID)
 				if err != nil || outcome.State != "ready" || gets != 1 || puts != 1 || !bytes.Equal(stored, data) || tableCount(t, db, "upload_sessions") != 0 {

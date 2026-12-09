@@ -3,13 +3,17 @@ package worker
 import (
 	"context"
 	"errors"
+	"net"
 	"time"
 
+	"github.com/mikd1/tag-files/app/internal/diskspace"
 	"github.com/mikd1/tag-files/app/internal/ingestion"
 	"github.com/mikd1/tag-files/app/internal/media"
+	"github.com/mikd1/tag-files/app/internal/objectio"
 	"github.com/mikd1/tag-files/app/internal/objectstore"
 	"github.com/mikd1/tag-files/app/internal/resourceerr"
 	"github.com/mikd1/tag-files/app/internal/scratch"
+	"github.com/mikd1/tag-files/app/internal/storageprotocol"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
 )
 
@@ -23,7 +27,9 @@ func mediaFailure(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	failure := &Failure{Code: "storage_unavailable", Temporary: true, Err: err}
+	var remote *objectstore.Error
+	var network *net.OpError
+	failure := &Failure{Code: "processing_failed", Temporary: true, Err: err}
 	switch {
 	case resourceerr.Insufficient(err):
 		failure.Code = "insufficient_storage"
@@ -37,6 +43,9 @@ func mediaFailure(err error) error {
 		failure.Code, failure.Temporary = "media_limit_exceeded", false
 	case errors.Is(err, objectstore.ErrIntegrity):
 		failure.Code, failure.Temporary = "object_integrity", false
+	case errors.As(err, &remote), errors.As(err, &network), errors.Is(err, objectio.ErrUnsettled),
+		errors.Is(err, objectstore.ErrNoStorageEpoch), errors.Is(err, storageprotocol.ErrBindingMismatch), errors.Is(err, diskspace.ErrUnavailable):
+		failure.Code = "storage_unavailable"
 	}
 	return failure
 }

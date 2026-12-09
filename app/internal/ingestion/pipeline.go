@@ -9,6 +9,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/media"
 	"github.com/mikd1/tag-files/app/internal/scratch"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 // ProcessIngest owns one synchronous attempt. All I/O/processes return before
@@ -26,6 +27,7 @@ func (c *Coordinator) ProcessIngest(ctx context.Context, job dbgen.Job, processo
 		return err
 	}
 	return attempt.Run(ctx, func(work context.Context) error {
+		uploadprogress.Stage(work, "copying_source", session.ExpectedSize)
 		file, err := os.OpenFile(attempt.Source, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
@@ -48,6 +50,7 @@ func (c *Coordinator) ProcessIngest(ctx context.Context, job dbgen.Job, processo
 		if err := attempt.Check(); err != nil {
 			return err
 		}
+		uploadprogress.Stage(work, "saving", prepared.Output.Size)
 		asset, err := c.NewPrimary(work, job, prepared.Output, current())
 		if err != nil {
 			return err
@@ -60,6 +63,7 @@ func (c *Coordinator) ProcessIngest(ctx context.Context, job dbgen.Job, processo
 		if _, err := c.UploadPrimary(work, job, asset.ID, body, current()); err != nil {
 			return err
 		}
+		uploadprogress.Stage(work, "publishing", 0)
 		_, err = c.PublishPrimary(work, job, asset.ID, current())
 		return err
 	})

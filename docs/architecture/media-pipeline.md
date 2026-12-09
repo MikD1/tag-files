@@ -52,11 +52,22 @@ flowchart TD
 
 ## Errors and retries
 
+The worker records the current stage under its job lease. Storage reads and
+writes count bytes. FFmpeg reports processed video time when the selected
+tracks have known, comparable timelines. For ambiguous timing the browser shows
+elapsed time. The session API includes the stage start time, attempt and available
+counts. The browser polls this snapshot and estimates the remaining stage time.
+Hashing and transfer in the browser use local counters.
+
 `unsupported_media_type`, `unsupported_codec`, `invalid_media`,
 `media_limit_exceeded` and `object_integrity` fail the upload permanently.
 Temporary errors are retried up to three times after 5 s, 30 s and 120 s. The
 session then becomes `failed` with its error code and stays until the user
 retries or cancels it; nothing expires sessions.
+
+The retry or failure transaction retains the failed stage, timestamp and a
+diagnostic assembled from known causes and numeric observations. The app log
+records stage durations and failure events using the same upload and job IDs.
 
 ## Posters
 

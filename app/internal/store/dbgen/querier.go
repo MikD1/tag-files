@@ -128,6 +128,7 @@ type Querier interface {
 	PruneOperations(ctx context.Context, expiresAt string) (int64, error)
 	QueueVerifiedUpload(ctx context.Context, arg QueueVerifiedUploadParams) error
 	RecordDeletionEpoch(ctx context.Context, arg RecordDeletionEpochParams) (int64, error)
+	RecordUploadProgress(ctx context.Context, arg RecordUploadProgressParams) (int64, error)
 	ReleaseLeasedJob(ctx context.Context, arg ReleaseLeasedJobParams) (int64, error)
 	RenameCollection(ctx context.Context, arg RenameCollectionParams) (Collection, error)
 	RenameTag(ctx context.Context, arg RenameTagParams) (Tag, error)

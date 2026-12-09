@@ -2,6 +2,7 @@ package ingestion
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/store"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 func TestWorkerFailureAndManualRetryAreAtomicAndRetainInput(t *testing.T) {
@@ -20,12 +22,21 @@ func TestWorkerFailureAndManualRetryAreAtomicAndRetainInput(t *testing.T) {
 	if err != nil || active.State != domain.SessionProcessing {
 		t.Fatalf("begin: %+v %v", active, err)
 	}
+	detail := "The media codec or display profile is unsupported."
+	raw, err := json.Marshal(uploadprogress.Activity{Stage: "failed", StartedAt: testTime, Attempt: job.Attempt, FailureStage: "inspecting", Detail: detail, FailedAt: &testTime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.ProgressJson = sql.NullString{String: string(raw), Valid: true}
 	if err := c.FailIngest(testContext, job, testTime, "unsupported_codec", nil); err != nil {
 		t.Fatal(err)
 	}
 	result, err := Lookup(testContext, db.Reader(), session.ID)
 	if err != nil || result.State != "failed" || result.Session.State != domain.SessionFailed || result.Session.SourceSha256 != active.SourceSha256 || result.Session.MultipartUploadID != active.MultipartUploadID {
 		t.Fatalf("failure lost source or visible error: %+v %v", result, err)
+	}
+	if a := result.Session.Activity; a == nil || a.Detail != detail || a.FailureStage != "inspecting" || a.FailedAt == nil || !a.FailedAt.Equal(testTime) {
+		t.Fatal("failed job lost diagnostics", a)
 	}
 	failed, err := dbgen.New(db.Reader()).GetIngestionJob(testContext, "ingest/"+session.ID)
 	if err != nil || failed.State != domain.JobFailed || failed.ErrorCode.String != "unsupported_codec" {
@@ -43,6 +54,9 @@ func TestWorkerFailureAndManualRetryAreAtomicAndRetainInput(t *testing.T) {
 	if err != nil || result.Session.State != domain.SessionQueued || result.Session.ErrorCode.Valid || result.Session.SourceSha256 != active.SourceSha256 {
 		t.Fatalf("retry changed frozen input: %+v %v", result, err)
 	}
+	if a := result.Session.Activity; a == nil || a.Stage != "queued" || a.Detail != "" || a.Attempt != 0 {
+		t.Fatal("manual retry retained failed attempt diagnostics", a)
+	}
 }
 
 func TestRetryableWorkerFailureSchedulesJobAndKeepsVisibleUpload(t *testing.T) {
@@ -56,6 +70,9 @@ func TestRetryableWorkerFailureSchedulesJobAndKeepsVisibleUpload(t *testing.T) {
 	result, err := Lookup(testContext, db.Reader(), session.ID)
 	if err != nil || result.State != "pending" || result.Session.State != domain.SessionQueued || result.Session.ErrorCode.String != "storage_unavailable" {
 		t.Fatalf("retry not visible: %+v %v", result, err)
+	}
+	if a := result.Session.Activity; a == nil || a.Stage != "retry_wait" || a.RetryAt == nil || !a.RetryAt.Equal(next) {
+		t.Fatal("missing legacy retry schedule", a)
 	}
 	if _, err := db.ClaimJob(testContext, testTime.Add(29*time.Second), time.Minute); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("retried early: %v", err)

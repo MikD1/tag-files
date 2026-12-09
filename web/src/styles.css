@@ -245,11 +245,18 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .upload-empty { padding: 35px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 .upload-file-icon { display: inline-flex; width: 33px; height: 33px; align-items: center; justify-content: center; color: var(--muted); background: var(--panel-raised); border-radius: 7px; margin-right: 10px; vertical-align: middle; }
 .upload-file-name { display: inline-block; vertical-align: middle; max-width: 290px; }
-.upload-file-name strong { display: block; font-size: 12px; font-weight: 530; }
+.upload-file-name strong { display: block; overflow-wrap: anywhere; font-size: 12px; font-weight: 530; }
 .upload-status-detail { display: block; color: var(--muted); font-size: 10px; margin-top: 5px; max-width: 230px; }
 .status-badge svg { width: 12px; height: 12px; }
 .progress-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 120px; color: var(--secondary-text); font-size: 11px; }
-.progress-label svg { width: 12px; height: 12px; color: var(--accent); }
+.upload-error-row { cursor: pointer; }
+.upload-details-link { display: block; margin-top: 5px; padding: 0; border: 0; background: none; color: var(--secondary-text); font: inherit; text-decoration: underline; cursor: pointer; }
+.upload-error-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 10px 12px; }
+.upload-error-details dt { color: var(--muted); }
+.upload-error-details dd { margin: 0; overflow-wrap: anywhere; }
+.upload-error-details small { display: block; }
+.progress-fill.indeterminate { width: 35%; animation: upload-progress 1.6s ease-in-out infinite alternate; }
+@keyframes upload-progress { from { transform: translateX(0); } to { transform: translateX(185%); } }
 .support-table { width: 100%; table-layout: fixed; border-collapse: collapse; background: transparent; font-size: 13px; }
 .support-table th, .support-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .support-table th { color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -289,9 +296,17 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
   .modal-footer { padding: 14px 18px; }
   .viewer-stage { min-height: 250px; }
   .toast { left: 16px; right: 16px; width: auto; max-width: none; }
-  .upload-file-name { max-width: 190px; }
+  .upload-table, .upload-table tbody { display: block; }
+  .upload-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .upload-table tbody tr { display: grid; gap: 7px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .upload-table tbody tr:last-child { border-bottom: none; }
+  .upload-table td { min-width: 0; padding: 0; border: 0; }
+  .upload-file-name { max-width: 100%; }
+  .upload-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .upload-table .status-badge { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .progress-fill.indeterminate { width: 100%; background: repeating-linear-gradient(120deg, var(--line) 0 4px, var(--accent) 4px 8px); }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/diskspace"
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/process"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrInsufficientStorage = errors.New("insufficient scratch storage")
@@ -79,7 +81,7 @@ func (m *Manager) Begin(jobID string, generation, sourceLimit, outputLimit int64
 		return nil, os.ErrClosed
 	}
 	if sourceLimit > m.config.MaxBytes || outputLimit > m.config.MaxBytes-sourceLimit {
-		return nil, ErrInsufficientStorage
+		return nil, uploadprogress.Reason(ErrInsufficientStorage, "scratch_quota", sourceLimit+outputLimit, m.config.MaxBytes)
 	}
 	if err := m.check(sourceLimit + outputLimit); err != nil {
 		return nil, err
@@ -145,6 +147,9 @@ func (m *Manager) stats(extra int64) (Usage, error) {
 			return fmt.Errorf("unsafe scratch entry: %s", entry.Name())
 		}
 		if info.Size() > m.config.MaxBytes-used {
+			if info.Size() <= math.MaxInt64-used {
+				return uploadprogress.Reason(ErrInsufficientStorage, "scratch_quota", used+info.Size(), m.config.MaxBytes)
+			}
 			return ErrInsufficientStorage
 		}
 		used += info.Size()
@@ -180,13 +185,13 @@ func (m *Manager) stats(extra int64) (Usage, error) {
 		remaining := a.sourceLimit + a.outputLimit - liveUsage[directory]
 		if remaining > 0 {
 			if remaining > m.config.MaxBytes-outstanding {
-				return Usage{}, ErrInsufficientStorage
+				return Usage{}, uploadprogress.Reason(ErrInsufficientStorage, "scratch_quota", used+outstanding+remaining, m.config.MaxBytes)
 			}
 			outstanding += remaining
 		}
 	}
 	if outstanding > m.config.MaxBytes-used {
-		return Usage{}, ErrInsufficientStorage
+		return Usage{}, uploadprogress.Reason(ErrInsufficientStorage, "scratch_quota", used+outstanding, m.config.MaxBytes)
 	}
 	space, err := diskspace.Measure(m.config.Root)
 	if err != nil {
@@ -201,8 +206,14 @@ func (m *Manager) check(extra int64) error {
 		return err
 	}
 	physical := s.ReservedBytes + s.ActiveBytes - s.AllocatedActiveBytes
-	if s.Space.AvailableBytes < s.MinFreeBytes || physical > s.Space.AvailableBytes-s.MinFreeBytes || s.Space.AvailableInodes != nil && *s.Space.AvailableInodes < 4 {
-		return ErrInsufficientStorage
+	if s.Space.AvailableBytes < s.MinFreeBytes || physical > s.Space.AvailableBytes-s.MinFreeBytes {
+		if physical > math.MaxInt64-s.MinFreeBytes {
+			return ErrInsufficientStorage
+		}
+		return uploadprogress.Reason(ErrInsufficientStorage, "scratch_space", physical+s.MinFreeBytes, s.Space.AvailableBytes)
+	}
+	if s.Space.AvailableInodes != nil && *s.Space.AvailableInodes < 4 {
+		return uploadprogress.Reason(ErrInsufficientStorage, "scratch_inodes", 4, *s.Space.AvailableInodes)
 	}
 	return nil
 }

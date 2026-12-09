@@ -11,9 +11,11 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/mikd1/tag-files/app/internal/domain"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 func TestNativePreparePreservesUsablePhotoBytesAndRefusesOverwrite(t *testing.T) {
@@ -50,9 +52,14 @@ func TestNativePrepareConvertsVideoWithAACFaststartAndPreservesResolution(t *tes
 	input := filepath.Join(directory, "input.mov")
 	output := filepath.Join(directory, "primary")
 	fixtureFFmpeg(t, "-f", "lavfi", "-i", "testsrc=size=80x48:rate=10:duration=0.6", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.6", "-c:v", "mpeg4", "-c:a", "pcm_s16le", "-shortest", input)
-	prepared, err := p.Prepare(context.Background(), input, output)
+	measurements := &mediaMeasurements{total: map[string]int64{}, completed: map[string]int64{}}
+	ctx := uploadprogress.WithObserver(context.Background(), measurements)
+	prepared, err := p.Prepare(ctx, input, output)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(measurements.stages, []string{"inspecting", "encoding_video", "verifying_media", "hashing_output"}) || measurements.total["encoding_video"] != 600000 || measurements.completed["encoding_video"] <= 0 || measurements.completed["verifying_media"] <= 0 || measurements.completed["hashing_output"] != prepared.Output.Size {
+		t.Fatalf("unexpected processing measurements: %+v", measurements)
 	}
 	info, err := p.Probe(context.Background(), output)
 	if err != nil || info.Kind != domain.Video || info.VideoCodec != "h264" || info.AudioCodec != "aac" || info.Width != 80 || info.Height != 48 || info.Rotation != 0 || prepared.Output.DurationTicks == nil || *prepared.Output.DurationTicks != 6000000 {
@@ -262,4 +269,24 @@ func jpegExifFixture(t *testing.T, orientation byte) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestNativeUnequalAudioAndVideoSpansKeepConversionIndeterminate(t *testing.T) {
+	p := nativeProcessor(t)
+	directory := t.TempDir()
+	input := filepath.Join(directory, "input.mov")
+	fixtureFFmpeg(t, "-f", "lavfi", "-i", "testsrc=size=80x48:rate=10:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "mpeg4", "-c:a", "pcm_s16le", input)
+	measurements := &mediaMeasurements{total: map[string]int64{}, completed: map[string]int64{}}
+	result, err := p.Prepare(uploadprogress.WithObserver(context.Background(), measurements), input, filepath.Join(directory, "primary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"encoding_video", "verifying_media"} {
+		if total, ok := measurements.total[stage]; !ok || total != 0 || measurements.completed[stage] != 0 {
+			t.Fatalf("ambiguous %s clock has measurements %+v", stage, measurements)
+		}
+	}
+	if result.Output.DurationTicks == nil || *result.Output.DurationTicks != 10000000 {
+		t.Fatalf("published video duration changed: %+v", result.Output)
+	}
 }

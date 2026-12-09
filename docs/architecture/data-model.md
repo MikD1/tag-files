@@ -100,7 +100,7 @@ their AST JSON; navigation contexts hold ordered item IDs.
 | `view_events` | Client event IDs that deduplicate view counts. |
 | `upload_sessions` | Unfinished or failed upload: client file identity, expected size, part size/count, private incoming key and multipart upload, frozen completion manifest, state, generation. Ready and canceled uploads delete their session. |
 | `upload_parts` | Immutable part size and SHA-256 binding per part number, then the confirmed ETag. |
-| `jobs` | Durable leased work: `complete`, `ingest`, `poster`, `cleanup`, `delete`. Claims increment `lease_generation`; heartbeats and results must match it. |
+| `jobs` | Durable leased work for completion, ingestion, posters, cleanup and deletion. Claims increment `lease_generation`. Heartbeats, progress and results must match the lease. Upload jobs use `progress_json` for current stage measurements and details of a failed attempt. |
 | `cleanup_receipts` | Independent cleanup obligation (`cancel`, `ready`, `duplicate_mpu`, `poster_candidate`, `delete`) with a versioned payload; survives removal of its upload or item. |
 | `deletion_assets` | Immutable inventory of the keys an item deletion must remove. |
 | `object_write_intents` | In-flight or uncertain S3 writes (create/complete multipart, upload part, put object) recorded before the call; immutable. |
