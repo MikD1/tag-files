@@ -10,6 +10,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/scratch"
 	"github.com/mikd1/tag-files/app/internal/storageprotocol"
 	"github.com/mikd1/tag-files/app/internal/store"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 type Observer interface {
@@ -131,8 +132,11 @@ func (m *Manager) Metadata(ctx context.Context) error {
 	if err != nil || !diskspace.Valid(s) || s.AvailableInodes == nil {
 		return errors.Join(ErrUnavailable, err)
 	}
-	if s.AvailableBytes < m.config.MinFreeBytes || *s.AvailableInodes < m.config.MinFreeInodes {
-		return ErrInsufficientStorage
+	if s.AvailableBytes < m.config.MinFreeBytes {
+		return uploadprogress.Reason(ErrInsufficientStorage, "metadata_space", m.config.MinFreeBytes, s.AvailableBytes)
+	}
+	if *s.AvailableInodes < m.config.MinFreeInodes {
+		return uploadprogress.Reason(ErrInsufficientStorage, "metadata_inodes", m.config.MinFreeInodes, *s.AvailableInodes)
 	}
 	return nil
 }

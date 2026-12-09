@@ -6,10 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mikd1/tag-files/app/internal/capacity"
@@ -61,6 +63,21 @@ func sessionDTO(session ingestion.Session) api.UploadSession {
 	}
 	if session.JobID != "" {
 		row.JobId = ptr(uuid.MustParse(session.JobID))
+	}
+	if a := session.Activity; a != nil {
+		row.Activity = &api.UploadActivity{
+			Stage: api.UploadActivityStage(a.Stage), Attempt: a.Attempt, StartedAt: a.StartedAt,
+			Completed: a.Completed, Total: a.Total, RetryAt: a.RetryAt, FailedAt: a.FailedAt,
+		}
+		if a.Unit != "" {
+			row.Activity.Unit = ptr(api.UploadActivityUnit(a.Unit))
+		}
+		if a.Detail != "" {
+			row.Activity.Detail = &a.Detail
+		}
+		if a.FailureStage != "" {
+			row.Activity.FailureStage = &a.FailureStage
+		}
 	}
 	for _, p := range session.Parts {
 		row.Parts = append(row.Parts, partDTO(p))
@@ -120,6 +137,7 @@ func (s *server) CreateUploadSessions(ctx context.Context, r api.CreateUploadSes
 	if limits == (ingestion.Limits{}) {
 		limits = ingestion.DefaultLimits()
 	}
+	var created []ingestion.Session
 	create := func(tx *sql.Tx) (response, error) {
 		batch, err := ingestion.Create(ctx, tx, files, collection, limits, s.now())
 		if err != nil {
@@ -129,6 +147,7 @@ func (s *server) CreateUploadSessions(ctx context.Context, r api.CreateUploadSes
 		for _, session := range batch.Sessions {
 			dto.Sessions = append(dto.Sessions, sessionDTO(session))
 		}
+		created = batch.Sessions
 		return jsonResult(201, dto, 0)
 	}
 	if err := ingestion.ValidateFiles(files, collection, limits); err != nil {
@@ -144,6 +163,11 @@ func (s *server) CreateUploadSessions(ctx context.Context, r api.CreateUploadSes
 		result, err = s.command(ctx, r.Params.IdempotencyKey, r.Body, create)
 		return err
 	})
+	if err == nil && result.Status == http.StatusCreated {
+		for _, session := range created {
+			slog.InfoContext(ctx, "Upload created", "upload_id", session.ID, "batch_id", session.BatchID, "size_bytes", session.ExpectedSize, "parts", session.PartCount)
+		}
+	}
 	return s.afterAdmission(ctx, r.Params.IdempotencyKey, r.Body, result, err)
 }
 func (s *server) GetUploadSession(ctx context.Context, r api.GetUploadSessionRequestObject) (api.GetUploadSessionResponseObject, error) {
@@ -213,6 +237,9 @@ func (s *server) CompleteUpload(ctx context.Context, r api.CompleteUploadRequest
 		return jsonResult(202, outcomeDTO(r.Id.String(), outcome, &r.Params.IdempotencyKey), 0)
 	})
 	if err == nil {
+		if result.Status == http.StatusAccepted {
+			slog.InfoContext(ctx, "Upload completion requested", "upload_id", r.Id, "operation_id", r.Params.IdempotencyKey, "generation", r.Body.Generation, "parts", len(r.Body.Parts))
+		}
 		s.wakeUploads()
 	}
 	return result, err
@@ -243,6 +270,7 @@ func (s *server) CancelUpload(ctx context.Context, r api.CancelUploadRequestObje
 	}
 	result, err := s.mutation(ctx, func(tx *sql.Tx) (response, error) { return s.cancelUpload(ctx, tx, r.Id.String(), nil) })
 	if err == nil {
+		slog.InfoContext(ctx, "Upload cancellation requested", "upload_id", r.Id, "status", result.Status)
 		s.wakeUploads()
 	}
 	return result, err
@@ -314,6 +342,9 @@ func (s *server) RetryJob(ctx context.Context, r api.RetryJobRequestObject) (api
 		return err
 	})
 	if err == nil {
+		if result.Status == http.StatusAccepted {
+			slog.InfoContext(ctx, "Upload retry requested", "upload_id", job.SubjectID, "job_id", job.ID)
+		}
 		s.wakeUploads()
 	}
 	return s.afterAdmission(ctx, r.Params.IdempotencyKey, nil, result, err)
@@ -333,6 +364,7 @@ func (s *server) CancelJob(ctx context.Context, r api.CancelJobRequestObject) (a
 		return s.cancelUpload(ctx, tx, job.SubjectID, &r.Params.IdempotencyKey)
 	})
 	if err == nil {
+		slog.InfoContext(ctx, "Upload cancellation requested", "upload_id", job.SubjectID, "job_id", job.ID, "status", result.Status)
 		s.wakeUploads()
 	}
 	return result, err
@@ -384,6 +416,9 @@ func (s *server) uploadPart(w http.ResponseWriter, r *http.Request) error {
 	if err := u.Budget.Check(r.Context()); err != nil {
 		return err
 	}
+	start := time.Now()
+	partLog := slog.With("upload_id", strings.ToLower(p[0]), "part", number, "size_bytes", binding.Size, "trace_id", r.Context().Value(scopeKey{}).(scope).trace)
+	partLog.InfoContext(r.Context(), "Upload part receiving")
 	if _, err := u.Coordinator.EnsureMultipart(r.Context(), p[0]); err != nil {
 		return uploadStorageError(err)
 	}
@@ -391,6 +426,7 @@ func (s *server) uploadPart(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return uploadStorageError(err)
 	}
+	partLog.InfoContext(r.Context(), "Upload part confirmed", "duration_ms", time.Since(start).Milliseconds())
 	result, err := jsonResult(200, partDTO(part), 0)
 	if err != nil {
 		return err
@@ -404,7 +440,7 @@ func uploadStorageError(err error) error {
 			return &protocolError{422, "part_checksum_mismatch", "Part bytes do not match SHA-256"}
 		}
 		if wire.Status != 507 {
-			return &protocolError{503, "storage_unavailable", "Upload storage is unavailable"}
+			return errors.Join(&protocolError{503, "storage_unavailable", "Upload storage is unavailable"}, wire)
 		}
 	}
 	return err

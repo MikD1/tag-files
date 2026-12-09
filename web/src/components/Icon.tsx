@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowUpDown, Bookmark, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Clock,
+  ArrowLeft, ArrowUpDown, Bookmark, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Copy,
   Ellipsis, Eye, Folder, Grid2X2, History, Image, LayoutGrid, List, Maximize, Menu, Minimize,
   Minus, Pencil, Play, Plus, RefreshCw, RotateCw, Search, Shuffle, SlidersHorizontal,
   Star, Tag, Upload, Video, X,
@@ -14,6 +14,7 @@ const icons = {
   'chevrons-up-down': ChevronsUpDown,
   clock: Clock,
   close: X,
+  copy: Copy,
   edit: Pencil,
   eye: Eye,
   fullscreen: Maximize,

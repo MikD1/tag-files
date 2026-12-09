@@ -23,6 +23,7 @@ import (
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/mikd1/tag-files/app/internal/storageprotocol"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrIntegrity = errors.New("stored object failed full size/SHA256 verification")
@@ -155,7 +156,7 @@ func (c *Client) Put(ctx context.Context, key string, body io.Reader, size int64
 	if size < 0 || key == "" || body == nil {
 		return fmt.Errorf("invalid object input")
 	}
-	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key), Body: io.LimitReader(body, size), ContentLength: aws.Int64(size), ContentType: aws.String(contentType), Metadata: metadata, ChecksumAlgorithm: types.ChecksumAlgorithmSha256, ChecksumSHA256: aws.String(sum)}, nonseekable)
+	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key), Body: io.LimitReader(uploadprogress.Reader(ctx, body), size), ContentLength: aws.Int64(size), ContentType: aws.String(contentType), Metadata: metadata, ChecksumAlgorithm: types.ChecksumAlgorithmSha256, ChecksumSHA256: aws.String(sum)}, nonseekable)
 	return failure(err)
 }
 func (c *Client) Head(ctx context.Context, key string) (Object, error) {
@@ -294,6 +295,7 @@ func (c *Client) Complete(ctx context.Context, key, id string, parts []Part) (Ve
 	for i, p := range parts {
 		manifest[i] = types.CompletedPart{PartNumber: aws.Int32(int32(p.Number)), ETag: aws.String(p.ETag), ChecksumSHA256: aws.String(p.SHA256)}
 	}
+	uploadprogress.Stage(ctx, "assembling", 0)
 	_, err := c.s3.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: aws.String(c.bucket), Key: aws.String(key), UploadId: aws.String(id), MultipartUpload: &types.CompletedMultipartUpload{Parts: manifest}, ChecksumType: types.ChecksumTypeComposite}, oneAttempt)
 	if err != nil {
 		return Verified{}, failure(err)
@@ -321,27 +323,29 @@ func (c *Client) VerifyParts(ctx context.Context, key string, parts []Part) (Ver
 	if err != nil {
 		return Verified{}, err
 	}
+	uploadprogress.Stage(ctx, "verifying_upload", total)
 	info, err := c.Head(ctx, key)
 	if err != nil {
 		return Verified{}, err
 	}
 	if info.Size != total {
-		return Verified{}, fmt.Errorf("%w: HEAD size", ErrIntegrity)
+		return Verified{}, uploadprogress.Reason(ErrIntegrity, "source_size", info.Size, total)
 	}
 	got, err := c.Get(ctx, key, GetOptions{IfMatch: info.ETag})
 	if err != nil {
 		return Verified{}, err
 	}
 	defer got.Body.Close()
+	body := uploadprogress.Reader(ctx, got.Body)
 	full := sha256.New()
 	for _, p := range parts {
 		digest := sha256.New()
 		expected, _ := checksum(p.SHA256)
-		if _, err := io.CopyN(io.MultiWriter(digest, full), got.Body, p.Size); err != nil {
-			return Verified{}, fmt.Errorf("%w: part %d: %v", ErrIntegrity, p.Number, err)
+		if _, err := io.CopyN(io.MultiWriter(digest, full), body, p.Size); err != nil {
+			return Verified{}, uploadprogress.Reason(ErrIntegrity, "part_read", int64(p.Number))
 		}
 		if subtle.ConstantTimeCompare(digest.Sum(nil), expected) != 1 {
-			return Verified{}, fmt.Errorf("%w: part %d SHA256", ErrIntegrity, p.Number)
+			return Verified{}, uploadprogress.Reason(ErrIntegrity, "part_hash", int64(p.Number))
 		}
 	}
 	if err := requireEOF(got.Body); err != nil {
@@ -360,8 +364,9 @@ func (c *Client) Verify(ctx context.Context, key string, size int64, hash string
 	if err != nil {
 		return Verified{}, err
 	}
+	uploadprogress.Stage(ctx, "verifying_result", size)
 	if info.Size != size {
-		return Verified{}, fmt.Errorf("%w: HEAD size", ErrIntegrity)
+		return Verified{}, uploadprogress.Reason(ErrIntegrity, "source_size", info.Size, size)
 	}
 	got, err := c.Get(ctx, key, GetOptions{IfMatch: info.ETag})
 	if err != nil {
@@ -369,15 +374,15 @@ func (c *Client) Verify(ctx context.Context, key string, size int64, hash string
 	}
 	defer got.Body.Close()
 	digest := sha256.New()
-	if _, err := io.CopyN(digest, got.Body, size); err != nil {
-		return Verified{}, fmt.Errorf("%w: full GET: %v", ErrIntegrity, err)
+	if _, err := io.CopyN(digest, uploadprogress.Reader(ctx, got.Body), size); err != nil {
+		return Verified{}, uploadprogress.Reason(ErrIntegrity, "object_read")
 	}
 	if err := requireEOF(got.Body); err != nil {
 		return Verified{}, err
 	}
 	expected, _ := hex.DecodeString(hash)
 	if subtle.ConstantTimeCompare(digest.Sum(nil), expected) != 1 {
-		return Verified{}, fmt.Errorf("%w: full SHA256", ErrIntegrity)
+		return Verified{}, uploadprogress.Reason(ErrIntegrity, "object_hash")
 	}
 	return Verified{Object: info, SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
 }

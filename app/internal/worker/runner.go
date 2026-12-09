@@ -12,6 +12,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/store"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrRunning = errors.New("the queue already has a running consumer")
@@ -141,7 +142,8 @@ func (r *Runner) once(ctx context.Context) (bool, error) {
 			}
 		}
 	}()
-	runErr := h.Execute(work, job, r.config.Now())
+	execution, attempt := r.observeUpload(work, job, cancel)
+	runErr := h.Execute(execution, job, r.config.Now())
 	cancel(nil)
 	<-stopped
 	finalize, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -149,6 +151,9 @@ func (r *Runner) once(ctx context.Context) (bool, error) {
 	if runErr == nil {
 		_, err := dbgen.New(r.db.Reader()).GetJob(finalize, job.ID)
 		if errors.Is(err, sql.ErrNoRows) {
+			if attempt != nil {
+				attempt.finish("Upload stage finished", r.config.Now())
+			}
 			return true, nil
 		}
 		if err != nil {
@@ -158,6 +163,9 @@ func (r *Runner) once(ctx context.Context) (bool, error) {
 	}
 	if ctx.Err() != nil || errors.Is(runErr, context.Canceled) || errors.Is(runErr, store.ErrLeaseLost) || errors.Is(context.Cause(work), store.ErrLeaseLost) {
 		err = h.Interrupt(finalize, job, r.config.Now())
+		if attempt != nil {
+			attempt.finish("Upload attempt interrupted", r.config.Now())
+		}
 	} else {
 		failure := &Failure{Code: "processing_failed", Temporary: true, Err: runErr}
 		var typed *Failure
@@ -169,7 +177,16 @@ func (r *Runner) once(ctx context.Context) (bool, error) {
 			at := r.config.Now().Add(domain.JobRetryDelay(job.Attempt))
 			next = &at
 		}
-		err = h.Fail(finalize, job, r.config.Now(), failure.Code, next)
+		now := r.config.Now()
+		var outcome uploadprogress.Activity
+		if attempt != nil {
+			outcome = attempt.failureSnapshot(failure, now, next)
+			job.ProgressJson = encodeActivity(outcome)
+		}
+		err = h.Fail(finalize, job, now, failure.Code, next)
+		if attempt != nil && !errors.Is(err, store.ErrLeaseLost) {
+			attempt.logFailure(outcome, failure.Code, err)
+		}
 	}
 	if errors.Is(err, store.ErrLeaseLost) {
 		return true, nil

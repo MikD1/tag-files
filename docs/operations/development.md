@@ -55,6 +55,10 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | `scripts/check-performance` | Performance checks |
 | `tools/backup/check-drill` | Isolated backup/restore integration suite |
 
+`scripts/check-app-image` creates its disposable library under `TMPDIR`.
+Use a directory on a disk with room for the default processing reservations
+if the system temporary directory is a small memory filesystem.
+
 CI also runs the Docker integration suites `TAG_FILES_DEPLOYMENT_INTEGRATION=1`
 for `scripts/test_install_update.py` and `scripts/test_host_data.py`.
 Integration harnesses create isolated libraries

@@ -7,6 +7,7 @@ import (
 
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/objectstore"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 // Reader cannot send data or rebind a client to a different epoch. A callback
@@ -85,6 +86,7 @@ func (m *Manager) Put(ctx context.Context, prepare func(*sql.Tx) (Request, error
 		if err := bound.Put(ctx, r.Key, body, r.Arguments.Size, r.Arguments.SHA256, r.Arguments.ContentType, nil); err != nil {
 			return objectstore.Verified{}, err
 		}
+		uploadprogress.Stage(ctx, "verifying_result", r.Arguments.Size)
 		return bound.Verify(ctx, r.Key, r.Arguments.Size, r.Arguments.SHA256)
 	}, commit)
 }

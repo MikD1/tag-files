@@ -665,8 +665,25 @@ components:
         collectionId: {type: integer, format: int64, nullable: true}
         jobId: {$ref: '#/components/schemas/UUID'}
         progress: {type: number, minimum: 0, maximum: 1}
+        activity: {$ref: '#/components/schemas/UploadActivity'}
         errorCode: {type: string}
         parts: {type: array, items: {$ref: '#/components/schemas/UploadPart'}}
+    UploadActivity:
+      type: object
+      description: Server-side work for the current job attempt. Counts describe the current stage or the recorded failureStage during failure or retry wait.
+      additionalProperties: false
+      required: [stage, startedAt, attempt]
+      properties:
+        stage: {type: string, enum: [queued, retry_wait, checking_capacity, assembling, verifying_upload, copying_source, inspecting, decoding, converting_image, encoding_video, verifying_media, preparing_output, hashing_output, saving, verifying_result, publishing, failed]}
+        startedAt: {type: string, format: date-time}
+        attempt: {type: integer, format: int64, minimum: 0, description: Zero before the first attempt starts.}
+        completed: {type: integer, format: int64, minimum: 0}
+        total: {type: integer, format: int64, minimum: 1}
+        unit: {type: string, enum: [bytes, microseconds]}
+        retryAt: {type: string, format: date-time}
+        failureStage: {type: string}
+        detail: {type: string, description: Diagnostic from the server with only approved facts about the failed operation.}
+        failedAt: {type: string, format: date-time}
     UploadPart:
       type: object
       additionalProperties: false

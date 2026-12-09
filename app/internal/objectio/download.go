@@ -8,6 +8,7 @@ import (
 
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/objectstore"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 // CopyVerified registers a complete source read until body close and verifies
@@ -23,15 +24,18 @@ func (m *Manager) CopyVerified(ctx context.Context, key string, size int64, hash
 		}
 		defer download.Body.Close()
 		if download.Size != size {
-			return objectstore.ErrIntegrity
+			return uploadprogress.Reason(objectstore.ErrIntegrity, "source_size", download.Size, size)
 		}
 		digest := sha256.New()
-		n, err := io.CopyBuffer(io.MultiWriter(destination, digest), &sourceReader{ctx: ctx, reader: io.LimitReader(download.Body, size+1)}, make([]byte, 32768))
+		n, err := io.CopyBuffer(io.MultiWriter(destination, digest), &sourceReader{ctx: ctx, reader: io.LimitReader(uploadprogress.Reader(ctx, download.Body), size+1)}, make([]byte, 32768))
 		if err != nil {
 			return err
 		}
-		if n != size || hex.EncodeToString(digest.Sum(nil)) != hash {
-			return objectstore.ErrIntegrity
+		if n != size {
+			return uploadprogress.Reason(objectstore.ErrIntegrity, "source_size", n, size)
+		}
+		if hex.EncodeToString(digest.Sum(nil)) != hash {
+			return uploadprogress.Reason(objectstore.ErrIntegrity, "object_hash")
 		}
 		return nil
 	})

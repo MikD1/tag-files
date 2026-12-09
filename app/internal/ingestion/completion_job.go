@@ -13,6 +13,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/operations"
 	"github.com/mikd1/tag-files/app/internal/store"
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 type CompletePart struct {
@@ -170,6 +171,7 @@ func (c *Coordinator) ProcessComplete(ctx context.Context, job dbgen.Job, now ti
 	if err := checkCompleteOwner(ctx, dbgen.New(c.db.Reader()), p.UploadID, w); err != nil {
 		return err
 	}
+	uploadprogress.Stage(ctx, "assembling", 0)
 	_, err = c.recoverSession(ctx, p.UploadID, w)
 	return err
 }
@@ -214,7 +216,7 @@ func (c *Coordinator) FailComplete(ctx context.Context, job dbgen.Job, now time.
 		if n != 1 {
 			return ErrConflict
 		}
-		n, err = q.FailLeasedJob(ctx, dbgen.FailLeasedJobParams{ID: job.ID, Generation: job.LeaseGeneration, Now: sql.NullString{String: store.Timestamp(w.current()), Valid: true}, State: jobState, NextAttemptAt: store.Timestamp(next), ErrorCode: sql.NullString{String: code, Valid: true}})
+		n, err = q.FailLeasedJob(ctx, dbgen.FailLeasedJobParams{ProgressJson: job.ProgressJson, ID: job.ID, Generation: job.LeaseGeneration, Now: sql.NullString{String: store.Timestamp(w.current()), Valid: true}, State: jobState, NextAttemptAt: store.Timestamp(next), ErrorCode: sql.NullString{String: code, Valid: true}})
 		if err != nil {
 			return err
 		}

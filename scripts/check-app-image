@@ -39,6 +39,19 @@ export TAG_FILES_RELEASE_ORIGIN="http://127.0.0.1:$TAG_FILES_PORT"
 printf 'Testing app=%s storage=%s origin=%s\n' "$TAG_FILES_APP_IMAGE" "$TAG_FILES_STORAGE_IMAGE" "$TAG_FILES_RELEASE_ORIGIN"
 cd "$project_root/web"
 npm exec playwright test -- --config playwright.release.config.ts
+docker compose -p "$check_project" -f "$check_root/compose.yml" logs --no-color app > "$check_root/app.log"
+python3 - "$check_root/app.log" <<'PY'
+import pathlib, re, sys
+events = pathlib.Path(sys.argv[1]).read_text()
+assert "private-upload-name-canary" not in events and "private-upload-content-canary" not in events, "Private upload data appeared in container logs"
+failed = [line for line in events.splitlines() if "Upload failed" in line]
+assert failed, "Expected a diagnostic for the invalid upload"
+for line in failed:
+    upload = re.search(r"upload_id=([a-f0-9-]{36})", line)
+    assert upload and "stage=inspecting" in line and "detail=" in line, "Missing upload failure context"
+    assert any("Upload part confirmed" in event and upload[1] in event for event in events.splitlines()), "Missing correlated transfer event"
+print('Upload diagnostics: transfer and failure share an upload ID, private filename and content excluded')
+PY
 # Restart both exact images on their existing disposable data. No pulls or
 # external network are used by these services after the build.
 docker compose -p "$check_project" -f "$check_root/compose.yml" restart --timeout 120

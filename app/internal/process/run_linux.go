@@ -81,6 +81,9 @@ func run(ctx context.Context, command Command, limits Limits) (Result, error) {
 	cmd.Dir = command.Dir
 	cmd.Env = append(os.Environ(), command.Env...)
 	cmd.Stdout = stdout
+	if command.Stdout != nil {
+		cmd.Stdout = command.Stdout
+	}
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	cmd.WaitDelay = limits.DrainTimeout

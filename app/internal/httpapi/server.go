@@ -215,11 +215,17 @@ func problem(ctx context.Context, err error) api.Problem {
 		fields := map[string][]string{validation.Field: {validation.Message}}
 		fieldErrors = &fields
 	}
+	if _, _, upload := uploadResource(info.path); upload && status >= 500 {
+		if detail := resourceerr.Diagnostic(err); detail != "" {
+			message = detail
+		}
+	}
 	return api.Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code, TraceId: info.trace, Detail: &message, FieldErrors: fieldErrors, Position: position}
 }
 
 func writeProblem(w http.ResponseWriter, ctx context.Context, err error) {
 	p := problem(ctx, err)
+	logUploadProblem(ctx, p, err)
 	if p.Status == 503 {
 		w.Header().Set("Retry-After", "5")
 	}
@@ -287,6 +293,7 @@ func (s *server) command(ctx context.Context, key api.UUID, body any, fn func(*s
 		if p.Status >= 500 {
 			return operations.Result{}, err
 		}
+		logUploadProblem(ctx, p, err)
 		failure, e := jsonResult(p.Status, p, 0)
 		failure.Problem = true
 		return failure.Result, e

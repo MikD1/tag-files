@@ -32,7 +32,7 @@ func (q *Queries) BoundRetryWait(ctx context.Context, arg BoundRetryWaitParams) 
 
 const claimJob = `-- name: ClaimJob :one
 UPDATE jobs SET state='running',attempt=attempt+1,lease_generation=lease_generation+1,
-    lease_until=?1,error_code=NULL
+    lease_until=?1,error_code=NULL,progress_json=NULL
 WHERE id=(
     SELECT available.id FROM jobs AS available WHERE
       (available.state IN ('queued','retry_wait') AND available.next_attempt_at<=?2) OR
@@ -70,7 +70,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 
 const claimJobKinds = `-- name: ClaimJobKinds :one
 UPDATE jobs SET state='running',attempt=attempt+1,lease_generation=lease_generation+1,
- lease_until=?1,error_code=NULL
+ lease_until=?1,error_code=NULL,progress_json=NULL
 WHERE id=(SELECT available.id FROM jobs AS available WHERE
  ((available.type='complete' AND CAST(?2 AS INTEGER)=1) OR
   (available.type='ingest' AND CAST(?3 AS INTEGER)=1) OR
@@ -186,14 +186,15 @@ func (q *Queries) DeleteLeasedJob(ctx context.Context, arg DeleteLeasedJobParams
 
 const failLeasedJob = `-- name: FailLeasedJob :execrows
 UPDATE jobs SET state=?1,next_attempt_at=?2,
-    lease_until=NULL,error_code=?3
-WHERE id=?4 AND lease_generation=?5 AND state='running' AND lease_until>?6
+    lease_until=NULL,error_code=?3,progress_json=?4
+WHERE id=?5 AND lease_generation=?6 AND state='running' AND lease_until>?7
 `
 
 type FailLeasedJobParams struct {
 	State         domain.JobState
 	NextAttemptAt string
 	ErrorCode     sql.NullString
+	ProgressJson  sql.NullString
 	ID            string
 	Generation    int64
 	Now           sql.NullString
@@ -204,6 +205,7 @@ func (q *Queries) FailLeasedJob(ctx context.Context, arg FailLeasedJobParams) (i
 		arg.State,
 		arg.NextAttemptAt,
 		arg.ErrorCode,
+		arg.ProgressJson,
 		arg.ID,
 		arg.Generation,
 		arg.Now,
@@ -360,9 +362,35 @@ func (q *Queries) MakeQueuedJobAvailable(ctx context.Context, arg MakeQueuedJobA
 	return result.RowsAffected()
 }
 
+const recordUploadProgress = `-- name: RecordUploadProgress :execrows
+UPDATE jobs SET progress_json=?1
+WHERE id=?2 AND lease_generation=?3 AND state='running'
+  AND lease_until>?4 AND type IN ('complete','ingest')
+`
+
+type RecordUploadProgressParams struct {
+	ProgressJson sql.NullString
+	ID           string
+	Generation   int64
+	Now          sql.NullString
+}
+
+func (q *Queries) RecordUploadProgress(ctx context.Context, arg RecordUploadProgressParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordUploadProgress,
+		arg.ProgressJson,
+		arg.ID,
+		arg.Generation,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const releaseLeasedJob = `-- name: ReleaseLeasedJob :execrows
 UPDATE jobs SET state='queued',attempt=max(0,attempt-1),lease_until=NULL,
- lease_generation=lease_generation+1,next_attempt_at=?1,error_code=NULL
+ lease_generation=lease_generation+1,next_attempt_at=?1,error_code=NULL,progress_json=NULL
 WHERE id=?2 AND lease_generation=?3 AND state='running' AND lease_until>?4
 `
 

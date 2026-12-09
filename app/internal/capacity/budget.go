@@ -6,6 +6,7 @@ import (
 	"github.com/mikd1/tag-files/app/internal/diskspace"
 	"github.com/mikd1/tag-files/app/internal/domain"
 	"github.com/mikd1/tag-files/app/internal/scratch"
+	"github.com/mikd1/tag-files/app/internal/uploadprogress"
 )
 
 var ErrInsufficientStorage = scratch.ErrInsufficientStorage
@@ -31,8 +32,11 @@ func evaluate(p plan, s scratch.Usage, data, storage diskspace.Snapshot, reserve
 	}
 	peak := max(p.Scratch, active)
 	quota, err := add(s.UsedBytes-s.ActiveBytes, peak)
-	if err != nil || quota > s.QuotaBytes {
-		return ErrInsufficientStorage
+	if err != nil {
+		return err
+	}
+	if quota > s.QuotaBytes {
+		return uploadprogress.Reason(ErrInsufficientStorage, "scratch_quota", quota, s.QuotaBytes)
 	}
 	storageNeed, err := add(p.Incoming, p.Working)
 	if err != nil {
@@ -48,7 +52,11 @@ func evaluate(p plan, s scratch.Usage, data, storage diskspace.Snapshot, reserve
 		}
 		shared = shared || !item.Independent
 	}
-	type group struct{ free, inodes, need, reserve int64 }
+	type group struct {
+		free, inodes, need, reserve int64
+		area                        string
+	}
+	areas := [...]string{"metadata", "storage", "scratch"}
 	groups := map[string]group{}
 	for i, space := range spaces {
 		key := space.FileSystemID
@@ -58,6 +66,9 @@ func evaluate(p plan, s scratch.Usage, data, storage diskspace.Snapshot, reserve
 		g, exists := groups[key]
 		if !exists {
 			g.free, g.inodes = space.AvailableBytes, *space.AvailableInodes
+			g.area = areas[i]
+		} else {
+			g.area = "disk"
 		}
 		g.free, g.inodes = min(g.free, space.AvailableBytes), min(g.inodes, *space.AvailableInodes)
 		g.need, err = add(g.need, needs[i])
@@ -68,8 +79,15 @@ func evaluate(p plan, s scratch.Usage, data, storage diskspace.Snapshot, reserve
 		groups[key] = g
 	}
 	for _, g := range groups {
-		if g.inodes < inodes || g.free < g.reserve || g.need > g.free-g.reserve {
-			return ErrInsufficientStorage
+		if g.inodes < inodes {
+			return uploadprogress.Reason(ErrInsufficientStorage, g.area+"_inodes", inodes, g.inodes)
+		}
+		if g.free < g.reserve || g.need > g.free-g.reserve {
+			required, err := add(g.need, g.reserve)
+			if err != nil {
+				return err
+			}
+			return uploadprogress.Reason(ErrInsufficientStorage, g.area+"_space", required, g.free)
 		}
 	}
 	return nil

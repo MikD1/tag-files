@@ -1,3 +1,5 @@
+import { ApiError } from '../api/client';
+import { uploadIssue, type UploadIssue } from './diagnostics';
 import { ReceiptStore, type ReceiptStorage } from './receipts';
 import type { FileHasher } from './worker-client';
 import type { CompleteUpload, JobReceipt, NewUploads, Operation, UploadBatch, UploadCommand, UploadOutcome, UploadPart, UploadReceipts, UploadSession, UploadsCreated } from './types';
@@ -14,9 +16,10 @@ export interface UploadAPI {
 export interface PartBinding { readonly sessionId: string; readonly generation: number; readonly partNumber: number; readonly size: number; readonly sha256: string }
 export type PartSender = (binding: PartBinding, blob: Blob, signal: AbortSignal, progress: (bytes: number) => void) => Promise<UploadPart>;
 export type UploadStatus = UploadSession['state'] | 'hashing' | 'uploading' | 'needs-file' | 'error' | 'cancelling';
-export interface UploadRow { id: string; session: UploadSession; status: UploadStatus; progress: number; error?: string; canRetry: boolean; needsFile: boolean }
-export interface PreparingUpload { id: string; filename: string; progress: number; cancellable: boolean }
-export interface UploadSnapshot { rows: UploadRow[]; preparing: PreparingUpload[]; loading: boolean; error: string | null; uncertainOperations: number }
+export interface BrowserPass { startedAt: number; offset: number; size: number; partNumber?: number }
+export interface UploadRow { id: string; session: UploadSession; status: UploadStatus; bytes: number; pass?: BrowserPass; error?: UploadIssue; canRetry: boolean; needsFile: boolean }
+export interface PreparingUpload { id: string; filename: string; size: number; bytes: number; pass?: BrowserPass; cancellable: boolean }
+export interface UploadSnapshot { rows: UploadRow[]; preparing: PreparingUpload[]; loading: boolean; error: UploadIssue | null; observedAt: number; uncertainOperations: number }
 interface CoordinatorOptions {
   api: UploadAPI;
   storage: ReceiptStorage;
@@ -35,7 +38,7 @@ const abortError = () => new DOMException('Aborted', 'AbortError');
 export class UploadCoordinator {
   private readonly store: ReceiptStore;
   private receipts: UploadReceipts = { version: 1, commands: [], identities: [], maxParallelTransfers: 1 };
-  private storageError: string | undefined;
+  private storageError: UploadIssue | undefined;
   private readonly api: UploadAPI;
   private readonly uuid: () => string;
   private sessions = new Map<string, UploadSession>();
@@ -45,17 +48,17 @@ export class UploadCoordinator {
   private stagedFiles = new Map<string, File>();
   private preparing = new Map<string, Omit<PreparingUpload, 'cancellable'>>();
   private preparations = new Map<string, AbortController>();
-  private active = new Map<string, { abort: AbortController; phase: 'hashing' | 'uploading'; bytes: number }>();
-  private errors = new Map<string, string>();
+  private active = new Map<string, { abort: AbortController; phase: 'hashing' | 'uploading' | 'completing'; bytes: number; pass?: BrowserPass }>();
+  private errors = new Map<string, UploadIssue>();
   private cancelling = new Set<string>();
   private retired = new Set<string>();
   private commandRuns = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
-  private snapshot: UploadSnapshot = { rows: [], preparing: [], loading: false, error: null, uncertainOperations: 0 };
+  private snapshot: UploadSnapshot = { rows: [], preparing: [], loading: false, error: null, observedAt: Date.now(), uncertainOperations: 0 };
   private started: Promise<void> | undefined;
   private refreshing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private error: string | null = null;
+  private error: UploadIssue | null = null;
   private pollBlocked = false;
   private blockedCommands = new Set<string>();
   private loading = false;
@@ -64,7 +67,7 @@ export class UploadCoordinator {
     this.api = options.api;
     this.uuid = options.uuid ?? (() => crypto.randomUUID());
     this.store = new ReceiptStore(options.storage);
-    try { this.receipts = this.store.load(); } catch (error) { this.storageError = message(error); }
+    try { this.receipts = this.store.load(); } catch (error) { this.storageError = uploadIssue(error, 'Reading browser recovery data'); }
     this.publish();
   }
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -100,7 +103,7 @@ export class UploadCoordinator {
           value.identities = value.identities.filter((identity) => next.has(identity.id));
           for (const session of next.values()) this.rememberIdentity(value, session);
         });
-      } catch (error) { this.error = message(error); this.pollBlocked = true; }
+      } catch (error) { this.error = uploadIssue(error, 'Refreshing the upload queue'); this.pollBlocked = true; }
       finally { this.loading = false; this.refreshing = undefined; this.publish(); this.pump(); this.schedule(); }
     })();
     return this.refreshing;
@@ -112,17 +115,24 @@ export class UploadCoordinator {
     for (const file of files) if (!Number.isSafeInteger(file.size) || file.size < 1 || !file.name.length || file.name.length > 1024) throw new Error('Choose nonempty files with valid names');
     const entries = files.map((file) => ({ file, id: this.uuid() }));
     const request: NewUploads = { collectionId, files: [] };
-    for (const { id, file } of entries) { this.preparing.set(id, { id, filename: file.name, progress: 0 }); this.stagedFiles.set(id, file); this.preparations.set(id, new AbortController()); }
+    for (const { id, file } of entries) { this.preparing.set(id, { id, filename: file.name, size: file.size, bytes: 0 }); this.stagedFiles.set(id, file); this.preparations.set(id, new AbortController()); }
     this.publish();
     try {
       for (const { id, file } of entries) {
         const abort = this.preparations.get(id)!;
         if (abort.signal.aborted) continue;
         try {
+          const preparation = { id, filename: file.name, size: file.size, bytes: 0, pass: { startedAt: Date.now(), offset: 0, size: file.size } };
+          this.preparing.set(id, preparation);
+          this.publish();
           const digest = await this.options.hash(file, abort.signal, (bytes) => {
-            if (!abort.signal.aborted) this.preparing.set(id, { id, filename: file.name, progress: bytes / file.size }); this.publish();
+            if (!abort.signal.aborted) { preparation.bytes = bytes; this.publish(); }
           });
-          if (!abort.signal.aborted) request.files.push({ clientFileId: id, filename: file.name, size: file.size, fingerprint: digest.hex });
+          if (!abort.signal.aborted) {
+            preparation.bytes = file.size;
+            request.files.push({ clientFileId: id, filename: file.name, size: file.size, fingerprint: digest.hex });
+            this.publish();
+          }
         } catch (error) { if (!abort.signal.aborted) throw error; }
       }
       for (let index = request.files.length - 1; index >= 0; index--) {
@@ -133,7 +143,7 @@ export class UploadCoordinator {
       this.updateReceipts((value) => { value.commands.push(command); });
       this.publish();
       await this.runCommand(command);
-    } catch (error) { this.error = message(error); throw error; }
+    } catch (error) { this.error = uploadIssue(error, 'Preparing uploads'); throw error; }
     finally {
       for (const entry of entries) {
         this.preparing.delete(entry.id); this.preparations.delete(entry.id);
@@ -153,7 +163,7 @@ export class UploadCoordinator {
     if (!fingerprint || !fingerprintPattern.test(fingerprint)) throw new Error('The original content fingerprint is unavailable. Cancel this upload and add the file as a new upload.');
     if (identity && session.fingerprint && identity.fingerprint !== session.fingerprint) throw new Error('The saved content identity conflicts with this session');
     const abort = new AbortController();
-    this.active.set(id, { abort, phase: 'hashing', bytes: 0 }); this.errors.delete(id); this.publish();
+    this.active.set(id, { abort, phase: 'hashing', bytes: 0, pass: { startedAt: Date.now(), offset: 0, size: file.size } }); this.errors.delete(id); this.publish();
     try {
       if (file.size !== session.size) throw new Error('The selected file does not match the original upload');
       const digest = await this.options.hash(file, abort.signal, (bytes) => {
@@ -165,7 +175,7 @@ export class UploadCoordinator {
       if (this.sessions.get(id)?.generation !== session.generation) throw new Error('Upload generation changed. Refresh and choose the file again.');
       this.files.set(id, file);
     } catch (error) {
-      if (!abort.signal.aborted) this.errors.set(id, message(error));
+      if (!abort.signal.aborted) this.errors.set(id, uploadIssue(error, 'Checking the original file'));
       throw error;
     } finally { this.active.delete(id); this.publish(); this.pump(); }
   }
@@ -200,14 +210,15 @@ export class UploadCoordinator {
         this.updateReceipts((value) => { value.commands.push(command!); });
       }
       await this.runCommand(command);
-    } catch (error) { this.errors.set(id, message(error)); throw error; }
+    } catch (error) { this.errors.set(id, uploadIssue(error, 'Cancelling upload')); throw error; }
     finally { this.cancelling.delete(id); this.publish(); this.pump(); this.schedule(); }
   }
   private async recoverCommands(): Promise<void> {
     for (const command of [...this.receipts.commands].filter((command) => !this.blockedCommands.has(command.operationId))) {
       try { await this.runCommand(command, true); } catch (error) {
-        if (command.kind !== 'create') this.errors.set(command.uploadId, message(error));
-        this.error = message(error);
+        const issue = uploadIssue(error, 'Recovering an upload request');
+        if (command.kind !== 'create') this.errors.set(command.uploadId, issue);
+        this.error = issue;
       }
     }
     this.publish(); this.pump(); this.schedule();
@@ -215,7 +226,14 @@ export class UploadCoordinator {
   private runCommand(command: UploadCommand, resolveFirst = false): Promise<void> {
     const existing = this.commandRuns.get(command.operationId);
     if (existing) return existing;
-    const running = this.executeCommand(command, resolveFirst).catch((error: unknown) => { if (this.receipts.commands.some((value) => value.operationId === command.operationId)) this.blockedCommands.add(command.operationId); throw error; }).finally(() => { this.commandRuns.delete(command.operationId); });
+    const running = this.executeCommand(command, resolveFirst).catch((error: unknown) => {
+      if (this.receipts.commands.some((value) => value.operationId === command.operationId)) this.blockedCommands.add(command.operationId);
+      if (command.kind === 'retry') {
+        this.errors.set(command.uploadId, uploadIssue(error, 'Retrying upload'));
+        this.publish();
+      }
+      throw error;
+    }).finally(() => { this.commandRuns.delete(command.operationId); });
     this.commandRuns.set(command.operationId, running);
     return running;
   }
@@ -260,8 +278,12 @@ export class UploadCoordinator {
       const operation = await this.api.operation(command.operationId);
       if (operation.state === 'failed' || operation.httpStatus >= 400) {
         this.dropCommand(command.operationId);
+        // A retained failed session has the job's stage, cause and timestamp.
+        // The completion receipt only confirms that same outcome.
+        if (command.kind === 'complete' && this.sessions.get(command.uploadId)?.state === 'failed') return true;
         const result = operation.result;
-        throw new Error(typeof result?.detail === 'string' ? result.detail : typeof result?.title === 'string' ? result.title : 'The saved upload request failed');
+        const cause = new ApiError(new Response(null, { status: operation.httpStatus }), result);
+        throw new Error(typeof result?.detail === 'string' ? result.detail : typeof result?.title === 'string' ? result.title : 'The saved upload request failed', { cause });
       }
       if (operation.result !== null && (operation.state === 'completed' || command.kind === 'complete')) {
         this.acceptCommand(command, operation.result); return true;
@@ -331,7 +353,12 @@ export class UploadCoordinator {
     } else {
       this.dropCommand(command.operationId);
       const current = this.sessions.get(command.uploadId);
-      if (current) this.putSession({ ...current, state: 'queued' });
+      if (current) {
+        const queued: UploadSession = { ...current, state: 'queued' };
+        delete queued.activity;
+        delete queued.errorCode;
+        this.putSession(queued);
+      }
     }
     this.publish(); this.pump(); this.schedule();
   }
@@ -344,7 +371,10 @@ export class UploadCoordinator {
       const abort = new AbortController();
       this.active.set(session.id, { abort, phase: 'hashing', bytes: 0 });
       void this.transfer(session, this.files.get(session.id)!, abort.signal).catch((error: unknown) => {
-        if (!abort.signal.aborted && !this.retired.has(session.id)) this.errors.set(session.id, message(error));
+        if (!abort.signal.aborted && !this.retired.has(session.id)) {
+          const stage = { hashing: 'Checking file', uploading: 'Uploading', completing: 'Submitting upload' }[this.active.get(session.id)?.phase ?? 'uploading'];
+          this.errors.set(session.id, uploadIssue(error, stage));
+        }
       }).finally(() => { this.active.delete(session.id); this.publish(); this.pump(); this.schedule(); });
     }
     this.publish();
@@ -358,17 +388,29 @@ export class UploadCoordinator {
       const offset = (number - 1) * session.partSize;
       const blob = file.slice(offset, Math.min(offset + session.partSize, file.size));
       const running = this.active.get(session.id);
-      if (running) { running.phase = 'hashing'; running.bytes = offset; }
+      if (running) {
+        running.phase = 'hashing';
+        running.bytes = offset;
+        running.pass = { startedAt: Date.now(), offset, size: blob.size, partNumber: number };
+      }
       this.publish();
-      const digest = await this.options.hash(blob, signal);
+      const digest = await this.options.hash(blob, signal, (bytes) => {
+        if (running) running.bytes = offset + bytes;
+        this.publish();
+      });
       const binding = Object.freeze({ sessionId: session.id, generation: session.generation, partNumber: number, size: blob.size, sha256: digest.base64 });
       const previous = sourceParts.find((part) => part.partNumber === number);
       this.assertPart(previous, binding);
       let part = previous?.state === 'confirmed' && previous.etag ? previous : undefined;
       if (!part) {
-        if (running) running.phase = 'uploading'; this.publish();
         for (let attempt = 0; !part && attempt < 2; attempt++) {
           signal.throwIfAborted();
+          if (running) {
+            running.phase = 'uploading';
+            running.bytes = offset;
+            running.pass = { startedAt: Date.now(), offset, size: blob.size, partNumber: number };
+          }
+          this.publish();
           try {
             part = await this.options.sendPart(binding, blob, signal, (bytes) => {
               if (running) running.bytes = offset + Math.max(0, Math.min(bytes, blob.size)); this.publish();
@@ -398,6 +440,9 @@ export class UploadCoordinator {
       this.publish();
     }
     signal.throwIfAborted();
+    const running = this.active.get(session.id);
+    if (running) running.phase = 'completing';
+    this.publish();
     const command: UploadCommand = { kind: 'complete', operationId: this.uuid(), createdAt: Date.now(), uploadId: session.id, body: { generation: session.generation, parts: manifest } };
     this.updateReceipts((value) => { value.commands.push(command); });
     await this.runCommand(command);
@@ -414,10 +459,14 @@ export class UploadCoordinator {
     const next = structuredClone(this.receipts);
     change(next);
     if (JSON.stringify(next) === JSON.stringify(this.receipts)) return;
-    try { this.store.save(next); } catch (error) { this.error = `Could not save upload recovery receipts. ${message(error)}`; throw new Error(this.error, { cause: error }); }
+    try { this.store.save(next); } catch (error) {
+      const failure = new Error(`Could not save upload recovery receipts. ${message(error)}`, { cause: error });
+      this.error = uploadIssue(failure, 'Saving browser recovery data');
+      throw failure;
+    }
     this.receipts = next;
   }
-  private assertWritable(): void { if (this.storageError) throw new Error(this.storageError); }
+  private assertWritable(): void { if (this.storageError) throw new Error(this.storageError.message); }
   private dropCommand(operationId: string): void { this.updateReceipts((value) => { value.commands = value.commands.filter((command) => command.operationId !== operationId); }); }
   private putSession(session: UploadSession): void {
     this.sessions.set(session.id, session);
@@ -447,17 +496,18 @@ export class UploadCoordinator {
       const error = this.errors.get(session.id);
       let state: UploadStatus = session.state;
       if (this.cancelling.has(session.id)) state = 'cancelling';
-      else if (error) state = 'error';
-      else if (running) state = running.phase;
+      else if (error && session.state !== 'failed' && session.activity?.stage !== 'retry_wait') state = 'error';
+      else if (running && !activeOnServer(session) && session.state !== 'failed') state = running.phase;
       else if (['creating', 'receiving'].includes(session.state) && !this.files.has(session.id)) state = 'needs-file';
       const confirmedBytes = session.parts.reduce((sum, part) => sum + (part.state === 'confirmed' ? part.size : 0), 0);
-      const progress = activeOnServer(session) || session.state === 'failed' ? session.progress ?? 1 : Math.min(1, (running?.bytes ?? confirmedBytes) / session.size);
+      const bytes = Math.min(session.size, running?.bytes ?? confirmedBytes);
       const needsFile = !this.files.has(session.id) && ['creating', 'receiving'].includes(session.state) && !running;
-      const row: UploadRow = { id: session.id, session, status: state, progress, needsFile, canRetry: !running && !needsFile && (error !== undefined || session.state === 'failed') };
-      if (error || session.errorCode) row.error = error ?? session.errorCode!;
+      const row: UploadRow = { id: session.id, session, status: state, bytes, needsFile, canRetry: !running && !needsFile && (error !== undefined || session.state === 'failed') };
+      if (running?.pass && (state === 'uploading' || state === 'hashing')) row.pass = running.pass;
+      if (error) row.error = error;
       return row;
     });
-    this.snapshot = { rows, preparing: [...this.preparing.values()].map((entry) => ({ ...entry, cancellable: !this.receipts.commands.some((command) => command.kind === 'create' && command.body.files.some((file) => file.clientFileId === entry.id)) })), error: this.storageError ?? this.error, loading: this.loading, uncertainOperations: this.receipts.commands.length };
+    this.snapshot = { rows, preparing: [...this.preparing.values()].map((entry) => ({ ...entry, cancellable: !this.receipts.commands.some((command) => command.kind === 'create' && command.body.files.some((file) => file.clientFileId === entry.id)) })), error: this.storageError ?? this.error, observedAt: Date.now(), loading: this.loading, uncertainOperations: this.receipts.commands.length };
     for (const listener of this.listeners) listener();
   }
 }

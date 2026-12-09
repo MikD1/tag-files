@@ -57,7 +57,7 @@ func (c *Coordinator) FailIngest(ctx context.Context, job dbgen.Job, now time.Ti
 		if n != 1 {
 			return ErrConflict
 		}
-		n, err = q.FailLeasedJob(ctx, dbgen.FailLeasedJobParams{ID: job.ID, Generation: job.LeaseGeneration, Now: sql.NullString{String: store.Timestamp(now.Add(time.Since(started))), Valid: true}, State: jobState, NextAttemptAt: store.Timestamp(next), ErrorCode: sql.NullString{String: code, Valid: true}})
+		n, err = q.FailLeasedJob(ctx, dbgen.FailLeasedJobParams{ProgressJson: job.ProgressJson, ID: job.ID, Generation: job.LeaseGeneration, Now: sql.NullString{String: store.Timestamp(now.Add(time.Since(started))), Valid: true}, State: jobState, NextAttemptAt: store.Timestamp(next), ErrorCode: sql.NullString{String: code, Valid: true}})
 		if err != nil {
 			return err
 		}

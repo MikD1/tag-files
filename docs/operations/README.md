@@ -332,6 +332,27 @@ file when returning the restored deployment to the stable channel.
   counts and disk capacity for metadata, scratch and storage.
 - `scripts/update` receipts: `updates/<timestamp>-<uuid>/operation.json`.
 
+### Diagnose a slow or failed upload
+
+Open **Uploads** to see the current stage. Use **Copy upload ID** on an active
+row, or select a failed row and copy the **Upload ID** from its details.
+In the deployment directory, substitute that ID below.
+
+```sh
+docker compose logs --since 2h --timestamps app | grep -F 'UPLOAD_ID'
+```
+
+Follow the events from part receipt through verification, processing and
+publication. The worker logs the stage, attempt, duration in milliseconds
+and measured counts where available. A retry event includes the next attempt
+time. A failure includes its code and a diagnostic. Use the job ID to narrow
+the output to one job. When an HTTP request fails before an upload exists,
+search for the **Request ID** from the error dialog instead.
+
+Upload events use IDs, counts, sizes, timestamps and predefined descriptions.
+Filenames, file contents, request bodies and raw FFmpeg or storage errors are
+excluded.
+
 ## Runbooks
 
 - Failed setup: see [fresh installation](#fresh-installation).
