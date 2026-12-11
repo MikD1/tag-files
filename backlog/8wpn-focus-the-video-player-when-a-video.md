@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-12
 ---
@@ -19,6 +19,9 @@ Space press controls the video.
 
 ## Outcome
 
+Videos open ready for keyboard playback, seeking and volume control. Moving
+focus to the tag editor hands the keyboard to the field, including when the
+view count updates. A load error keeps the retry action within keyboard reach.
 
 ---
 
@@ -52,6 +55,13 @@ Acceptance criteria:
 
 ## Plan
 
+- [x] Assign initial focus for each video opening and cover the viewer's focus lifecycle.
+- [x] Exercise first-key controls and focus handoff in the browser suite.
+- [x] Update the viewer guide, run the project checks, and review the change.
 
 ## Log
 
+- Set focus during player setup so a retry also makes the recovered video keyboard-accessible. Keep the shortcuts local to the player so editing and navigation controls retain their own keys.
+- Review caught a lost focus target when a video fails to load. Move focus to the media stage before removing the focused player, so Tab reaches Try again. Preserve any focus outside the player.
+- Use a generated 12-second video in the disposable browser library. It allows both seek directions to be checked against real media time, including after the server records the view.
+- `scripts/check` passed, including 105 frontend tests. The browser suite passed all 34 Chromium and WebKit cases. Independent review confirmed the load-error fix.

@@ -141,16 +141,6 @@ test('fullscreen follows the current photo through both arrows, Escape and a vid
   const first = await item(request, 41);
   const second = await item(request, 42);
   const video = await item(request, 43);
-  // The HTTP fixture seeds photos. Supply a one-frame 16x16 WebM for the video neighbor.
-  // ffmpeg -f lavfi -i color=size=16x16:rate=1 -frames:v 1 -c:v libvpx -fflags +bitexact -flags +bitexact -f webm pipe:1
-  const webm = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIG7TbuMU6uEElTDZ1OsggEI7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmlSrXsYMPQkBNgIRMYXZmV0GETGF2ZhZUrmvIrgEAAAAAAAA/14EBc8WIAAAAAAAAAAGcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4Q7msoA4JCwgRC6gRCagQJVsIRVuYEBElTDZ6xzc6ljwItjxYgAAAAAAAAAAWfImEWjh0VOQ09ERVJEh4tMYXZjIGxpYnZweB9DtnWo54EAo6OBAACAEAIAnQEqEAAQAABHCIWFiJmEiAICAAwNYAD+/6tQgA==';
-  await page.route(`/api/v1/items/${video.id}`, route => route.fulfill({
-    json: { ...video, mediaKind: 'Video', contentUrl: '/media/viewer-fixture.webm' },
-  }));
-  await page.route('/media/viewer-fixture.webm', route => route.fulfill({
-    contentType: 'video/webm', body: Buffer.from(webm, 'base64'),
-  }));
-
   await openSequence(page, request, [first.id, second.id, video.id]);
   const enter = page.getByRole('button', { name: 'Enter fullscreen' });
   const fullscreen = () => page.evaluate(() => document.fullscreenElement?.contains(
@@ -184,7 +174,38 @@ test('fullscreen follows the current photo through both arrows, Escape and a vid
   await expect(player).toBeVisible();
   await expect(player).toHaveJSProperty('controls', true);
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(player).toBeFocused();
   await expect(page.getByText(views(video.viewCount), { exact: true })).toBeVisible();
+});
+
+test('a directly opened video receives the first seek keys and hands keyboard control to the editor', async ({ page, request }) => {
+  const video = await item(request, 43);
+  await page.goto(`/content/${video.id}`);
+  const player = page.getByTestId('viewer-video');
+  await expect(player).toBeFocused();
+  await expect.poll(() => player.evaluate((node: HTMLVideoElement) => node.seekable.length)).toBeGreaterThan(0);
+
+  // Freeze the playback clock regardless of the browser's autoplay setting.
+  const start = await player.evaluate((node: HTMLVideoElement) => {
+    node.pause();
+    return node.currentTime;
+  });
+  const position = () => player.evaluate((node: HTMLVideoElement) => node.currentTime);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(position).toBeCloseTo(start + 5, 1);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(position).toBeCloseTo(start + 2, 1);
+
+  await page.getByRole('button', { name: 'Edit tags and collection' }).click();
+  const search = page.getByRole('combobox', { name: 'Add tags' });
+  await search.fill('ab');
+  await expect(page.getByText(views(video.viewCount + 1), { exact: true })).toBeAttached();
+  await expect(search).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Space');
+  await expect(search).toHaveValue('a b');
+  await expect(player).toHaveJSProperty('paused', true);
+  expect(await position()).toBeCloseTo(start + 2, 1);
 });
 
 test('a direct photo opening keeps one view timer across fullscreen entry and exit', async ({ page, request }) => {

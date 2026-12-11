@@ -82,8 +82,9 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
   inline or in fullscreen. The current photo and its count stay visible until
   the next photo is ready. Escape leaves fullscreen at the current photo.
   Moving to a video opens its regular player.
-- In the video player, Space toggles playback, → seeks forward 5 seconds,
-  ← seeks back 3 seconds, and ↑/↓ adjust the volume.
+- Each video opens with keyboard focus on the player. Space toggles playback,
+  → seeks forward 5 seconds, ← seeks back 3 seconds, and ↑/↓ adjust the volume.
+  Tab or click another control to use the keyboard there.
 - Similar shows up to eight other ready items with exactly the same non-empty
   set of tags. Its heading opens a search for those tags. The collection
   preview shows up to four other members.

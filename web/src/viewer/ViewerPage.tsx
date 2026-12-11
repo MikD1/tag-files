@@ -35,7 +35,7 @@ const defaultTransform: Transform = { zoom: 1, rotation: 0 };
 function ViewerSession({ requestedId, requestKey, context, fallbackOrigin }: {
   requestedId: number; requestKey: string; context: string | null; fallbackOrigin: string;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
+  const viewer = useRef<HTMLDivElement>(null);
   const request = useQuery(itemQuery(requestedId));
   const [opening, setOpening] = useState<Opening | null>(null);
   // Continue observing the displayed item's cache while the next item's query loads.
@@ -47,7 +47,11 @@ function ViewerSession({ requestedId, requestKey, context, fallbackOrigin }: {
   // even when a Previous link created a new browser history entry for it.
   const showingDestination = opening?.id === requestedId;
   useEffect(() => {
-    if (!document.fullscreenElement) heading.current?.focus({ preventScroll: true });
+    const root = viewer.current;
+    // The video takes focus on mount, including when a failed load is retried.
+    if (root && !document.fullscreenElement && !root.querySelector('video')) {
+      root.querySelector('h1')?.focus({ preventScroll: true });
+    }
   }, [opening?.key]);
   if (!showingDestination && !retainingPhoto) {
     if (destination) setOpening({ key: requestKey, id: requestedId, decoded: false, transform: defaultTransform });
@@ -62,8 +66,8 @@ function ViewerSession({ requestedId, requestKey, context, fallbackOrigin }: {
       <Link to={fallbackOrigin} className="button secondary">Back to results</Link></section>;
   }
   const pendingPhoto = destinationIsPhoto && !showingDestination ? { key: requestKey, item: destination } : undefined;
-  return <div className="production-viewer">
-    <h1 className="sr-only" tabIndex={-1} ref={heading}>Media viewer</h1>
+  return <div className="production-viewer" ref={viewer}>
+    <h1 className="sr-only" tabIndex={-1}>Media viewer</h1>
     <MediaStage item={media} openingKey={opening.key} pendingPhoto={pendingPhoto}
       zoom={opening.transform.zoom} rotation={opening.transform.rotation}
       onPhotoSettled={(key, decoded) => {

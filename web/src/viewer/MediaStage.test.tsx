@@ -21,8 +21,17 @@ describe('native inline media', () => {
     expect(play).toHaveBeenCalledTimes(1);
     expect(video.controls).toBe(true);
     const start = await screen.findByRole('button', { name: 'Play video' });
+    expect(video).toHaveFocus();
     await userEvent.setup().click(start);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Play video' })).not.toBeInTheDocument());
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+  it('lets the first Space request playback after autoplay is blocked', async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockRejectedValueOnce(new DOMException('Autoplay requires a gesture', 'NotAllowedError'));
+    render(<MediaStage item={{ ...base, mediaKind: 'Video' }}/>);
+    await screen.findByRole('button', { name: 'Play video' });
+    await userEvent.setup().keyboard('[Space]');
     expect(play).toHaveBeenCalledTimes(2);
   });
   it('ignores a late autoplay refusal from retired StrictMode setup after the active setup succeeds', async () => {
@@ -51,10 +60,37 @@ describe('native inline media', () => {
     const video = screen.getByLabelText('Video without tags') as HTMLVideoElement;
     expect(video.controls).toBe(true); expect(video.preload).toBe('metadata'); expect(video.hasAttribute('poster')).toBe(false);
     video.currentTime = 10;
-    fireEvent.keyDown(video, { key: 'ArrowRight' }); expect(video.currentTime).toBe(10);
-    video.focus(); fireEvent.keyDown(video, { key: 'ArrowRight' }); expect(video.currentTime).toBe(15);
+    expect(video).toHaveFocus();
+    fireEvent.keyDown(video, { key: 'ArrowRight' }); expect(video.currentTime).toBe(15);
     fireEvent.keyUp(video, { key: 'ArrowRight' }); expect(video.currentTime).toBe(15);
     fireEvent.keyDown(video, { key: 'ArrowLeft' }); expect(video.currentTime).toBe(12);
+    screen.getByTestId('viewer-stage').focus();
+    fireEvent.keyDown(video, { key: 'ArrowRight' }); expect(video.currentTime).toBe(12);
+  });
+  it('focuses a newly available or retried video and leaves focus alone on metadata updates', async () => {
+    const item: Schema<'Item'> = { ...base, mediaKind: 'Video' };
+    const view = render(<MediaStage item={{ ...item, processingState: 'missing' }}/>);
+    expect(screen.getByText('Media is unavailable.')).toBeVisible();
+    view.rerender(<MediaStage item={item}/>);
+    const video = screen.getByTestId('viewer-video');
+    expect(video).toHaveFocus();
+
+    const stage = screen.getByTestId('viewer-stage');
+    stage.focus();
+    view.rerender(<MediaStage item={{ ...item, viewCount: 1 }}/>);
+    expect(stage).toHaveFocus();
+    fireEvent.error(video);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByTestId('viewer-video')).toHaveFocus();
+  });
+  it.each([true, false])('keeps focus reachable after a load error (player focused = %s)', (playerFocused) => {
+    render(<><MediaStage item={{ ...base, mediaKind: 'Video' }}/><button>Edit</button></>);
+    const video = screen.getByTestId('viewer-video');
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    if (!playerFocused) edit.focus();
+    fireEvent.error(video);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(playerFocused ? screen.getByTestId('viewer-stage') : edit).toHaveFocus();
   });
   it('pauses and detaches the old source on item change and unmount', () => {
     const paused: HTMLMediaElement[] = [];
@@ -64,7 +100,9 @@ describe('native inline media', () => {
     const old = screen.getByLabelText('Video without tags');
     view.rerender(<MediaStage item={{ ...base, id: 2, mediaKind: 'Video', contentUrl: '/media/next' }}/>);
     expect(paused).toContain(old); expect(old).not.toHaveAttribute('src');
-    const current = screen.getByLabelText('Video without tags'); view.unmount();
+    const current = screen.getByLabelText('Video without tags');
+    expect(current).toHaveFocus();
+    view.unmount();
     expect(paused).toContain(current); expect(current).not.toHaveAttribute('src');
   });
 });

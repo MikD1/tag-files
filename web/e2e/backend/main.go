@@ -1,6 +1,6 @@
 // This disposable browser fixture runs the production HTTP/SQLite stack. Its
-// generated PNG endpoint substitutes only media bytes; real S3/FFmpeg, upload and
-// restore acceptance belong to the separate owned-image integration suites.
+// generated photos and video supply the media bytes. The separate owned-image
+// integration suites cover real S3/FFmpeg, upload and restore.
 package main
 
 import (
@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -23,6 +24,13 @@ import (
 	"github.com/mikd1/tag-files/app/internal/httpapi"
 	"github.com/mikd1/tag-files/app/internal/store"
 )
+
+const videoAsset = "00000000-0000-4000-8000-000000000043"
+
+// ffmpeg -f lavfi -i color=size=16x16:rate=5:duration=12 -c:v libvpx -g 1 -fflags +bitexact -flags +bitexact testdata/viewer.webm
+//
+//go:embed testdata/viewer.webm
+var videoBytes []byte
 
 func main() {
 	if err := run(); err != nil {
@@ -53,7 +61,6 @@ func run() error {
 	if err := png.Encode(&imageBytes, canvas); err != nil {
 		return err
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(imageBytes.Bytes()))
 	if err := s.Write(ctx, func(tx *sql.Tx) error {
 		for i := 1; i <= 350; i++ {
 			if _, err := tx.Exec("INSERT INTO collections(id,name) VALUES(?,?)", i, fmt.Sprintf("Collection %03d", i)); err != nil {
@@ -68,10 +75,15 @@ func run() error {
 		}
 		for id := 1; id <= 324; id++ {
 			asset := fmt.Sprintf("00000000-0000-4000-8000-%012d", id)
-			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,'Image',?,1,'Fixture description','importing')", id, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
+			kind, mime, media := "Image", "image/png", imageBytes.Bytes()
+			if asset == videoAsset {
+				kind, mime, media = "Video", "video/webm", videoBytes
+			}
+			digest := fmt.Sprintf("%x", sha256.Sum256(media))
+			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,?,?,1,'Fixture description','importing')", id, kind, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
 				return err
 			}
-			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','fixture',?,?,?,'image/png','fixture','verified')", asset, id, asset, imageBytes.Len(), digest); err != nil {
+			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','fixture',?,?,?,?,'fixture','verified')", asset, id, asset, len(media), digest, mime); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("UPDATE items SET state='ready',primary_asset_id=? WHERE id=?", asset, id); err != nil {
@@ -90,6 +102,11 @@ func run() error {
 		return err
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/media/"+videoAsset {
+			w.Header().Set("Content-Type", "video/webm")
+			http.ServeContent(w, r, "viewer.webm", time.Time{}, bytes.NewReader(videoBytes))
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/media/") {
 			w.Header().Set("Content-Type", "image/png")
 			http.ServeContent(w, r, "fixture.png", time.Time{}, bytes.NewReader(imageBytes.Bytes()))
