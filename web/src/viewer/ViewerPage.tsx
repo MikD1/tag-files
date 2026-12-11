@@ -132,11 +132,11 @@ function ViewerDetails({ media, countView, requestedId, context, fallbackOrigin,
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [media.mediaKind, editing, deleting, previous, next, go]);
-  const favorite = useMutation({ mutationFn: async (input: { isFavorite: boolean }) => unwrap(await api.PUT('/api/v1/items/{id}/favorite', { params: { path: { id } }, body: input })), onSuccess: (result) => { acceptItem(client, result); void client.invalidateQueries({ queryKey: ['items'] }); } });
+  const favorite = useMutation({ mutationFn: async (input: { isFavorite: boolean }) => unwrap(await api.PUT('/api/v1/items/{id}/favorite', { params: { path: { id } }, body: input })), onSuccess: (result) => { acceptItem(client, result); void client.invalidateQueries({ queryKey: ['items'] }); void client.invalidateQueries({ queryKey: ['history'] }); } });
   const remove = useMutation({ mutationFn: async (input: { id: number; version: number }) => unwrap(await api.DELETE('/api/v1/items/{id}', { params: { path: { id: input.id }, header: { 'If-Match': `"${input.version}"` } } })),
     retry: (count, error) => count < 1 && (!(error instanceof ApiError) || error.status >= 500 || error.status === 408),
     onSuccess: async () => {
-      void invalidateLibrary();
+      void invalidateLibrary(client);
       if (actions.current?.isConnected) await navigate(origin, { replace: true, state: { restoreItemFocus: id } });
       client.removeQueries({ queryKey: ['item', id], exact: true });
       void client.invalidateQueries({ queryKey: ['neighbors'] });

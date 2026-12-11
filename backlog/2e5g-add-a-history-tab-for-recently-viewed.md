@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-12
 ---
@@ -17,6 +17,8 @@ Add a **History** tab to the sidebar so the owner can find a photo or video they
 - Open the viewer from a preview. Its arrows follow the order at opening so that recording another view cannot shuffle the items under the arrows. Back returns to History with the latest order.
 
 ## Outcome
+
+History is available from the sidebar. It lists each ready photo or video by its last recorded view, shows the local date and time, and opens the viewer with stable arrows and a return to the originating page. Existing libraries use their saved view times immediately. Large histories use the displayed page for navigation, and narrow layouts put the timestamp below its preview.
 
 ---
 
@@ -47,4 +49,14 @@ Add a **History** tab to the sidebar so the owner can find a photo or video they
 
 ## Plan
 
+- [x] Add the History API, catalog selection and navigation snapshots with Go coverage.
+- [x] Add the sidebar tab, paginated rows, viewer return and cache updates.
+- [x] Cover the viewer round trip in the browser and update the product and architecture guides.
+- [x] Run the project and browser checks, address independent review findings and record the outcome.
+
 ## Log
+
+- Read the existing last view time from each item so earlier views appear immediately and retries keep their original time.
+- On narrow screens with the sidebar expanded, stack the timestamp below its preview so it stays readable.
+- A review found that opening a preview in a new tab lost its viewer context and that deleting a neighboring item could block a large page. Cover both ways of opening a History link and skip removed rows when capturing the page order.
+- Verified with `scripts/check`, all 20 browser scenarios in both Chromium and WebKit, LikeC4 validation and independent review.

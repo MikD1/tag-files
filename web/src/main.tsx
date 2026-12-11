@@ -6,13 +6,14 @@ import {createBrowserRouter,RouterProvider,Navigate,useOutletContext} from 'reac
 import {App,RouteError,type AppContext} from './App';
 import {LibraryPage} from './catalog/LibraryPage';
 import {queryClient,itemsQuery} from './api/queries';
+import {loadViewerNavigation} from './viewer/navigation';
 import {readLibrary} from './catalog/url';
 import {Icon} from './components/Icon';
 import '@mantine/core/styles.css';
 import './styles.css';
 
 function LibraryRoute(){const {preferences,setPreferences}=useOutletContext<AppContext>();return <LibraryPage preferences={preferences} onPreferences={setPreferences}/>;}
-const router=createBrowserRouter([{Component:App,ErrorBoundary:RouteError,HydrateFallback:()=> <p role="status">Loading…</p>,children:[{index:true,element:<Navigate to="/library" replace/>},{path:'library',Component:LibraryRoute,loader:async({request})=>{await queryClient.ensureQueryData(itemsQuery(readLibrary(new URL(request.url))));return null;}},{path:'content/:id',lazy:async()=>({Component:(await import('./viewer')).ViewerPage})},{path:'uploads',lazy:async()=>({Component:(await import('./uploads/UploadsPage')).UploadsPage})},...(['collections','tags','categories'] as const).map(kind=>({path:kind,lazy:async()=>{const {OrganizationPage}=await import('./catalog/OrganizationPage');return {Component:()=> <OrganizationPage kind={kind}/>};}})),{path:'*',element:<section className="empty-state"><h1>Page not found</h1><a className="button secondary" href="/library">Back to library</a></section>}]}]);
+const router=createBrowserRouter([{Component:App,ErrorBoundary:RouteError,HydrateFallback:()=> <p role="status">Loading…</p>,children:[{index:true,element:<Navigate to="/library" replace/>},{path:'library',Component:LibraryRoute,loader:async({request})=>{await queryClient.ensureQueryData(itemsQuery(readLibrary(new URL(request.url))));return null;}},{path:'history',lazy:async()=>({Component:(await import('./catalog/HistoryPage')).HistoryPage})},{path:'content/:id',loader:loadViewerNavigation,lazy:async()=>({Component:(await import('./viewer')).ViewerPage})},{path:'uploads',lazy:async()=>({Component:(await import('./uploads/UploadsPage')).UploadsPage})},...(['collections','tags','categories'] as const).map(kind=>({path:kind,lazy:async()=>{const {OrganizationPage}=await import('./catalog/OrganizationPage');return {Component:()=> <OrganizationPage kind={kind}/>};}})),{path:'*',element:<section className="empty-state"><h1>Page not found</h1><a className="button secondary" href="/library">Back to library</a></section>}]}]);
 const theme=createTheme({
   fontFamily:'-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   primaryColor:'indigo',

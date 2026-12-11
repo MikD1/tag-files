@@ -257,6 +257,43 @@ func TestHTTPMaximumPageAndSizeReturnAnEmptyPage(t *testing.T) {
 	}
 }
 
+func TestHTTPHistoryReflectsLatestViewWhileNavigationKeepsItsOrder(t *testing.T) {
+	h := setup(t)
+	seedReady(t, h.s)
+	empty := decode[api.ItemPage](t, h.request("GET", "/api/v1/history", ""), 200)
+	if empty.TotalItems != 0 || empty.Items == nil || len(empty.Items) != 0 {
+		t.Fatal(empty)
+	}
+	if err := h.s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE items SET last_view_at_utc=uploaded_at_utc,view_count=1`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := decode[api.ItemPage](t, h.request("GET", "/api/v1/history?page=2&pageSize=1", ""), 200)
+	if second.TotalItems != 2 || len(second.Items) != 1 || second.Items[0].Id != 2 {
+		t.Fatal(second)
+	}
+	const source = `{"origin":"/history?page=2","source":"history","anchorId":2}`
+	created := decode[api.NavigationCreated](t, h.request("POST", "/api/v1/navigation-contexts", source, "Idempotency-Key", firstKey), 201)
+	view := decode[api.Item](t, h.request("POST", "/api/v1/items/2/views", `{"eventId":"ef0a096c-ec10-4537-a197-f652da91265f"}`), 200)
+	live := decode[api.ItemPage](t, h.request("GET", "/api/v1/history", ""), 200)
+	if live.TotalItems != 2 || len(live.Items) != 2 || live.Items[0].Id != 2 || live.Items[0].ViewCount != 2 || !live.Items[0].LastViewAt.MustGet().Equal(view.LastViewAt.MustGet()) {
+		t.Fatal(live)
+	}
+	replayed := decode[api.NavigationCreated](t, h.request("POST", "/api/v1/navigation-contexts", source, "Idempotency-Key", firstKey), 201)
+	if created.ContextId != replayed.ContextId {
+		t.Fatal("retry replaced the navigation snapshot")
+	}
+	neighbors := decode[api.Neighbors](t, h.request("GET", "/api/v1/navigation-contexts/"+created.ContextId.String()+"/neighbors?itemId=2", ""), 200)
+	if neighbors.PreviousId.MustGet() != 1 || !neighbors.NextId.IsNull() || neighbors.Origin.Route != "/history?page=2" || neighbors.Origin.Sort != "LastViewedDesc" {
+		t.Fatal(neighbors)
+	}
+	decode[api.Problem](t, h.request("POST", "/api/v1/navigation-contexts", `{"origin":"/history","source":"history","orderedIds":[2],"anchorId":2}`, "Idempotency-Key", secondKey), 422)
+	decode[api.Problem](t, h.request("POST", "/api/v1/navigation-contexts", `{"origin":"/library","anchorId":2}`, "Idempotency-Key", thirdKey), 422)
+	decode[api.Problem](t, h.request("GET", "/api/v1/history?pageSize=301", ""), 400)
+}
+
 func TestHTTPProblemsAreJSONBoundedAndDoNotLeakInternalFields(t *testing.T) {
 	h := setup(t)
 	seedReady(t, h.s)

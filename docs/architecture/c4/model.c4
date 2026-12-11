@@ -6,7 +6,7 @@ model {
 
   tagFiles = system 'Tag Files' 'Local photo and video library with tag search, collections, categories and favorites' {
 
-    spa = webapp 'Web UI' 'Library grid and list, viewer, uploads queue, tags, collections and categories; hashes files and parts in a Web Worker' {
+    spa = webapp 'Web UI' 'Library grid and list, viewing history, viewer, uploads queue, tags, collections and categories. Hashes files and parts in a Web Worker' {
       technology 'React, TypeScript, Vite, Mantine, TanStack Query'
     }
 

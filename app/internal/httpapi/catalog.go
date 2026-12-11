@@ -16,20 +16,18 @@ func filter(q *string, kind *api.MediaKind, category, collection *int64) catalog
 	}
 	return f
 }
+func (s *server) ListHistory(ctx context.Context, r api.ListHistoryRequestObject) (api.ListHistoryResponseObject, error) {
+	page, err := catalog.History(ctx, s.s.Reader(), value(r.Params.Page), value(r.Params.PageSize))
+	return itemPageResponse(page, err)
+}
+
 func (s *server) ListItems(ctx context.Context, r api.ListItemsRequestObject) (api.ListItemsResponseObject, error) {
 	p := r.Params
 	if p.CategoryId != nil && (p.Q != nil || p.Kind != nil) {
 		return nil, &protocolError{400, "filter_source_conflict", "Choose a category or query and kind"}
 	}
 	page, err := catalog.List(ctx, s.s.Reader(), catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.CategoryId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Page: value(p.Page), PageSize: value(p.PageSize), Seed: value(p.Seed)})
-	if err != nil {
-		return nil, err
-	}
-	dto, err := pageDTO(page)
-	if err != nil {
-		return nil, err
-	}
-	return jsonResult(200, dto, 0)
+	return itemPageResponse(page, err)
 }
 func (s *server) GetItem(ctx context.Context, r api.GetItemRequestObject) (api.GetItemResponseObject, error) {
 	item, err := catalog.Get(ctx, s.s.Reader(), r.Id)
@@ -83,12 +81,16 @@ func (s *server) RecordView(ctx context.Context, r api.RecordViewRequestObject) 
 }
 func (s *server) GetSimilar(ctx context.Context, r api.GetSimilarRequestObject) (api.GetSimilarResponseObject, error) {
 	page, err := catalog.Similar(ctx, s.s.Reader(), r.Id, value(r.Params.Page), value(r.Params.PageSize))
+	return itemPageResponse(page, err)
+}
+
+func itemPageResponse(page catalog.Page, err error) (response, error) {
 	if err != nil {
-		return nil, err
+		return response{}, err
 	}
 	dto, err := pageDTO(page)
 	if err != nil {
-		return nil, err
+		return response{}, err
 	}
 	return jsonResult(200, dto, 0)
 }

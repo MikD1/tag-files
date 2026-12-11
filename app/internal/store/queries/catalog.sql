@@ -1,6 +1,30 @@
 -- name: GetItem :one
 SELECT * FROM items WHERE id=? AND state IN ('ready','missing');
 
+-- name: CountHistoryItems :one
+SELECT COUNT(*) FROM items
+WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL;
+
+-- name: ListHistoryItemIDs :many
+SELECT id FROM items
+WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL
+ORDER BY last_view_at_utc DESC, id ASC
+LIMIT sqlc.arg(max_items) OFFSET sqlc.arg(start_at);
+
+-- name: GetHistoryPosition :one
+WITH history AS (
+    SELECT id, row_number() OVER (ORDER BY last_view_at_utc DESC, id ASC) - 1 AS position
+    FROM items
+    WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL
+)
+SELECT CAST(position AS INTEGER) FROM history WHERE id=?;
+
+-- name: ListDisplayedHistoryIDs :many
+SELECT i.id FROM json_each(sqlc.arg(ids_json)) AS displayed
+JOIN items i ON i.id=CAST(displayed.value AS INTEGER)
+WHERE i.state='ready' AND i.media_kind IN ('Image','Video') AND i.last_view_at_utc IS NOT NULL
+ORDER BY CAST(displayed.key AS INTEGER);
+
 -- name: GetItemTags :many
 SELECT t.* FROM tags t JOIN item_tags it ON t.id=it.tag_id
 WHERE it.item_id=? ORDER BY t.name COLLATE BINARY,t.id;

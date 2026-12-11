@@ -16,7 +16,9 @@ export function useViewOpening(id: number, enabled: boolean) {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             const item = unwrap(await api.POST('/api/v1/items/{id}/views', { params: { path: { id: current.id } }, body: { eventId: current.eventId } }));
-            acceptItem(client, item); return;
+            acceptItem(client, item);
+            void client.resetQueries({ queryKey: ['history'] });
+            return;
           } catch (error) {
             if (attempt === 1 || (error instanceof ApiError && error.status < 500 && error.status !== 408)) throw error;
             await new Promise((resolve) => setTimeout(resolve, 500));

@@ -15,6 +15,8 @@ describe('public library URLs',()=>{
  });
  it('restricts Back to local app paths and builds one canonical viewer route',()=>{
   for(const origin of ['https://evil.test','//evil.test','/\\evil.test','javascript:alert(1)','/api/v1/items','/content/7'])expect(safeOrigin(origin)).toBe('/library');
+  expect(safeOrigin('/history?page=2')).toBe('/history?page=2');
+  expect(safeOrigin('/history-something')).toBe('/library');
   expect(safeOrigin('/library?q=cat&page=2')).toBe('/library?q=cat&page=2');
   expect(viewerURL(7,'ctx','/library?page=2')).toBe('/content/7?context=ctx&origin=%2Flibrary%3Fpage%3D2');
  });

@@ -4,6 +4,14 @@ info:
   version: 1.0.0
   description: Single-origin local media library. Binary endpoints bypass JSON binding.
 paths:
+  /api/v1/history:
+    get:
+      tags: [catalog]
+      operationId: listHistory
+      parameters: [{$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Ready photos and videos ordered by their most recent recorded view, content: {application/json: {schema: {$ref: '#/components/schemas/ItemPage'}}}}
+        default: {$ref: '#/components/responses/Problem'}
   /api/v1/items:
     get:
       tags: [catalog]
@@ -576,6 +584,11 @@ components:
       required: [origin]
       properties:
         origin: {type: string, maxLength: 65536, description: Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query.}
+        source:
+          type: string
+          enum: [history]
+          description: Snapshot viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
+        anchorId: {$ref: '#/components/schemas/EntityId'}
         q: {type: string, maxLength: 4096}
         kind: {$ref: '#/components/schemas/MediaKind'}
         categoryId: {$ref: '#/components/schemas/EntityId'}
@@ -604,7 +617,7 @@ components:
         categoryVersion: {$ref: '#/components/schemas/Version'}
         queryAst: {$ref: '#/components/schemas/QueryAST'}
         collectionId: {$ref: '#/components/schemas/EntityId'}
-        sort: {$ref: '#/components/schemas/Sort'}
+        sort: {type: string, enum: [UploadedDesc, UploadedAsc, VideoDurationDesc, VideoDurationAsc, ViewCountDesc, ViewCountAsc, Random, LastViewedDesc]}
         seed: {type: string}
     Neighbors:
       type: object

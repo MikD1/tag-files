@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ const Lifetime = 24 * time.Hour
 
 type Input struct {
 	Origin     string
+	Source     string
+	AnchorID   *int64
 	Options    catalog.ListOptions
 	OrderedIDs *[]int64
 }
@@ -64,33 +67,34 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 	f := opts.Filter
 	origin := Origin{Route: in.Origin, Query: f.Query, Kind: f.Kind, CategoryID: f.CategoryID, CollectionID: f.CollectionID, Sort: opts.Sort, Seed: opts.Seed}
 	q := dbgen.New(tx)
+	if in.Source != "" {
+		if in.Source != "history" {
+			return Created{}, domain.Invalid("source", "Unknown navigation source")
+		}
+		if in.Options != (catalog.ListOptions{}) {
+			return Created{}, domain.Invalid("source", "History has a fixed selection and order")
+		}
+		origin.Sort = "LastViewedDesc"
+	}
+	if in.AnchorID != nil && (in.Source != "history" || in.OrderedIDs != nil) {
+		return Created{}, domain.Invalid("anchorId", "Use an anchor only with a full history source")
+	}
 	var ids []int64
-	if in.OrderedIDs != nil {
+	switch {
+	case in.OrderedIDs != nil:
 		if f.Query != nil || f.Kind != nil || f.CategoryID != nil || f.CollectionID != nil || opts.Seed != "" || opts.Sort != catalog.UploadedDesc {
 			return Created{}, domain.Invalid("orderedIds", "Choose an explicit order or search source")
 		}
-		ids = append([]int64{}, (*in.OrderedIDs)...)
-		if len(ids) > MaxItems {
-			return Created{}, domain.Invalid("orderedIds", "Navigation is limited to 20000 items")
-		}
-		seen := map[int64]bool{}
-		for _, id := range ids {
-			if err := domain.ValidateID(id); err != nil {
-				return Created{}, err
-			}
-			if seen[id] {
-				return Created{}, domain.Invalid("orderedIds", "Item IDs must be unique")
-			}
-			seen[id] = true
-		}
-		live, err := liveIDs(ctx, q, ids)
+		ids, err = displayedSnapshot(ctx, q, *in.OrderedIDs, in.Source == "history")
 		if err != nil {
 			return Created{}, err
 		}
-		if len(live) != len(ids) {
-			return Created{}, domain.ErrNotFound
+	case in.Source == "history":
+		ids, err = catalog.SnapshotHistory(ctx, tx, MaxItems, in.AnchorID)
+		if err != nil {
+			return Created{}, err
 		}
-	} else {
+	default:
 		ids, origin.Seed, err = catalog.Snapshot(ctx, tx, opts, MaxItems)
 		if err != nil {
 			return Created{}, err
@@ -118,6 +122,41 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 	}
 	err = q.CreateNavigationContext(ctx, dbgen.CreateNavigationContextParams{ID: created.ID, OriginJson: string(originJSON), OrderedIdsJson: string(idsJSON), CreatedAt: store.Timestamp(now), ExpiresAt: store.Timestamp(created.ExpiresAt)})
 	return created, err
+}
+
+func displayedSnapshot(ctx context.Context, q *dbgen.Queries, ids []int64, history bool) ([]int64, error) {
+	limit := MaxItems
+	if history {
+		limit = catalog.HistoryPageSize
+	}
+	if len(ids) > limit {
+		return nil, domain.Invalid("orderedIds", fmt.Sprintf("Navigation is limited to %d items", limit))
+	}
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if err := domain.ValidateID(id); err != nil {
+			return nil, err
+		}
+		if seen[id] {
+			return nil, domain.Invalid("orderedIds", "Item IDs must be unique")
+		}
+		seen[id] = true
+	}
+	if history {
+		raw, err := json.Marshal(ids)
+		if err != nil {
+			return nil, err
+		}
+		return q.ListDisplayedHistoryIDs(ctx, string(raw))
+	}
+	live, err := liveIDs(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(live) != len(ids) {
+		return nil, domain.ErrNotFound
+	}
+	return append([]int64{}, ids...), nil
 }
 
 func liveIDs(ctx context.Context, q *dbgen.Queries, ids []int64) (map[int64]bool, error) {

@@ -16,7 +16,7 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 
 | Part | Responsibility | Technology |
 |---|---|---|
-| Web UI (`web/`) | Library, viewer, uploads queue, tags, collections, categories; resumable uploads with client-side hashing | React, TypeScript, Vite, Mantine, React Router, TanStack Query |
+| Web UI (`web/`) | Library, viewing history, viewer, uploads queue, tags, collections and categories. Resumable uploads with client-side hashing | React, TypeScript, Vite, Mantine, React Router, TanStack Query |
 | Application (`app/cmd/tag-files`) | SPA assets, JSON API, part uploads, media delivery, job worker, media processing | Go `net/http`, FFmpeg/FFprobe |
 | Metadata (`data/metadata/`) | Catalog, organization, uploads, jobs, receipts, idempotency results | SQLite via `mattn/go-sqlite3` |
 | Scratch (`scratch/`) | Disposable media-processing workspace | Host directory |

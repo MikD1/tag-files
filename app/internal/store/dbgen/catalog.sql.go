@@ -45,6 +45,34 @@ func (q *Queries) ClearItemTags(ctx context.Context, itemID int64) error {
 	return err
 }
 
+const countHistoryItems = `-- name: CountHistoryItems :one
+SELECT COUNT(*) FROM items
+WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL
+`
+
+func (q *Queries) CountHistoryItems(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countHistoryItems)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getHistoryPosition = `-- name: GetHistoryPosition :one
+WITH history AS (
+    SELECT id, row_number() OVER (ORDER BY last_view_at_utc DESC, id ASC) - 1 AS position
+    FROM items
+    WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL
+)
+SELECT CAST(position AS INTEGER) FROM history WHERE id=?
+`
+
+func (q *Queries) GetHistoryPosition(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getHistoryPosition, id)
+	var position int64
+	err := row.Scan(&position)
+	return position, err
+}
+
 const getItem = `-- name: GetItem :one
 SELECT id, upload_id, description, media_kind, uploaded_at_utc, collection_id, is_favorite, view_count, last_view_at_utc, duration_ticks, primary_asset_id, state, version FROM items WHERE id=? AND state IN ('ready','missing')
 `
@@ -144,6 +172,71 @@ func (q *Queries) InsertViewEvent(ctx context.Context, arg InsertViewEventParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listDisplayedHistoryIDs = `-- name: ListDisplayedHistoryIDs :many
+SELECT i.id FROM json_each(?1) AS displayed
+JOIN items i ON i.id=CAST(displayed.value AS INTEGER)
+WHERE i.state='ready' AND i.media_kind IN ('Image','Video') AND i.last_view_at_utc IS NOT NULL
+ORDER BY CAST(displayed.key AS INTEGER)
+`
+
+func (q *Queries) ListDisplayedHistoryIDs(ctx context.Context, idsJson interface{}) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDisplayedHistoryIDs, idsJson)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHistoryItemIDs = `-- name: ListHistoryItemIDs :many
+SELECT id FROM items
+WHERE state='ready' AND media_kind IN ('Image','Video') AND last_view_at_utc IS NOT NULL
+ORDER BY last_view_at_utc DESC, id ASC
+LIMIT ?2 OFFSET ?1
+`
+
+type ListHistoryItemIDsParams struct {
+	StartAt  int64
+	MaxItems int64
+}
+
+func (q *Queries) ListHistoryItemIDs(ctx context.Context, arg ListHistoryItemIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listHistoryItemIDs, arg.StartAt, arg.MaxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setFavorite = `-- name: SetFavorite :execrows

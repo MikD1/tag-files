@@ -11,6 +11,7 @@ UI: the content and its tags are the focus.
 | Route | Page |
 |---|---|
 | `/library` (`/` redirects here) | Grid or list of ready items with search, type filter and sort |
+| `/history` | Recently viewed photos and videos |
 | `/content/:id` | Viewer for one item |
 | `/uploads` | Queue of unfinished and failed uploads |
 | `/tags` | Tags with usage statistics; create and rename |
@@ -35,6 +36,16 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
 - View counts appear in the viewer and can be used to sort the library.
   The library has no favorites filter.
 - Search syntax and rules: [search](search.md).
+
+## History
+
+Open **History** in the sidebar to find a photo or video you have viewed.
+Each row shows a preview and the date and time of the last recorded view in
+your local time zone. History includes views recorded before the tab was added
+when the library has a last view time. The list shows up to 300 items per page.
+
+The viewer records a view after three seconds. Viewing the same item again
+moves its row to the top. Browsing previews leaves the order intact.
 
 ## Items
 
@@ -78,6 +89,10 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
 - Opening an item from a list snapshots the list order for up to 20,000 items
   for 24 hours; previous/next follow that order and skip items that are no longer
   ready.
+- When you open a History preview, including in a new browser tab, the viewer
+  arrows keep the order from that moment. If History contains more than 20,000
+  items, the arrows browse the page you opened. **Back to results** returns
+  to that History page with the latest viewing order.
 - Photos support 25–400% zoom and display-only rotation. Use ←/→ to browse
   inline or in fullscreen. The current photo and its count stay visible until
   the next photo is ready. Escape leaves fullscreen at the current photo.

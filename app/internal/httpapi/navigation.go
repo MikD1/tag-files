@@ -18,7 +18,10 @@ func (s *server) CreateNavigationContext(ctx context.Context, r api.CreateNaviga
 	}
 	return s.command(ctx, r.Params.IdempotencyKey, r.Body, func(tx *sql.Tx) (response, error) {
 		p := r.Body
-		created, err := navigation.Create(ctx, tx, navigation.Input{Origin: p.Origin, OrderedIDs: p.OrderedIds, Options: catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.CategoryId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Seed: value(p.Seed)}}, s.now())
+		created, err := navigation.Create(ctx, tx, navigation.Input{
+			Origin: p.Origin, Source: string(value(p.Source)), AnchorID: p.AnchorId, OrderedIDs: p.OrderedIds,
+			Options: catalog.ListOptions{Filter: filter(p.Q, p.Kind, p.CategoryId, p.CollectionId), Sort: catalog.Sort(value(p.Sort)), Seed: value(p.Seed)},
+		}, s.now())
 		if err != nil {
 			return response{}, err
 		}

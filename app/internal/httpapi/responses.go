@@ -11,6 +11,7 @@ func (r response) VisitDeleteCollectionResponse(w http.ResponseWriter) error    
 func (r response) VisitGetCollectionResponse(w http.ResponseWriter) error         { return r.write(w) }
 func (r response) VisitRenameCollectionResponse(w http.ResponseWriter) error      { return r.write(w) }
 func (r response) VisitListItemsResponse(w http.ResponseWriter) error             { return r.write(w) }
+func (r response) VisitListHistoryResponse(w http.ResponseWriter) error           { return r.write(w) }
 func (r response) VisitReplaceBulkCollectionResponse(w http.ResponseWriter) error { return r.write(w) }
 func (r response) VisitReplaceBulkMetadataResponse(w http.ResponseWriter) error   { return r.write(w) }
 func (r response) VisitReplaceBulkTagsResponse(w http.ResponseWriter) error       { return r.write(w) }

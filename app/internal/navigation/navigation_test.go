@@ -180,3 +180,39 @@ func TestNavigationRejectsUnsafeOrUnboundedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDisplayedHistoryPageSkipsStaleRowsAndKeepsTheDisplayedOrder(t *testing.T) {
+	s, _ := fixture(t)
+	now := time.Now()
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE items SET last_view_at_utc=uploaded_at_utc WHERE id<>4`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE items SET state='deleting' WHERE id=2`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	displayed := []int64{2, 1, 999, 4, 5, 3}
+	created := create(t, s, Input{Origin: "/history?page=3", Source: "history", OrderedIDs: &displayed}, now)
+	neighbors, err := Get(ctx, s.Reader(), created.ID, 5, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if neighbors.Total != 3 || *neighbors.PreviousID != 1 || *neighbors.NextID != 3 || neighbors.Origin.Sort != "LastViewedDesc" {
+		t.Fatalf("displayed history order changed: %+v", neighbors)
+	}
+	oversized := make([]int64, catalog.HistoryPageSize+1)
+	for i := range oversized {
+		oversized[i] = int64(i + 1)
+	}
+	for _, invalid := range []Input{
+		{Origin: "/history", Source: "history", OrderedIDs: &oversized},
+		{Origin: "/history", Source: "history", Options: catalog.ListOptions{Sort: catalog.UploadedDesc}},
+		{Origin: "/library", OrderedIDs: &displayed},
+	} {
+		if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := Create(ctx, tx, invalid, now); return err }); err == nil {
+			t.Fatalf("accepted invalid snapshot %+v", invalid)
+		}
+	}
+}

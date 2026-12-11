@@ -10,15 +10,17 @@ function setup() {
   const fetcher = vi.fn(async (request: Request) => { calls.push({ id: Number(request.url.split('/').at(-2)), body: await request.json() as { eventId: string } }); return new Response(JSON.stringify(item), { status: 200, headers: { 'Content-Type': 'application/json' } }); });
   vi.stubGlobal('fetch', fetcher);
   const wrapper = ({ children }: { children: ReactNode }) => <StrictMode><QueryClientProvider client={client}>{children}</QueryClientProvider></StrictMode>;
-  return { calls, fetcher, wrapper };
+  return { calls, fetcher, wrapper, client };
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('one three-second view event per opening', () => {
   it('does not count before three seconds and StrictMode/effect rerenders retain one event UUID', async () => {
-    vi.useFakeTimers(); const { calls, wrapper } = setup();
+    vi.useFakeTimers(); const { calls, wrapper, client } = setup();
+    client.setQueryData(['history', 2], { items: [] });
     const { rerender } = renderHook(() => useViewOpening(1, true), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(2999)); expect(calls).toHaveLength(0);
     rerender(); await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(client.getQueryData(['history', 2])).toBeUndefined();
     expect(calls).toHaveLength(1); expect(calls[0]!.body.eventId).toMatch(/^[0-9a-f-]{36}$/);
     rerender(); await act(() => vi.advanceTimersByTimeAsync(10000)); expect(calls).toHaveLength(1);
   });

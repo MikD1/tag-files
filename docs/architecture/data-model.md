@@ -22,6 +22,7 @@ erDiagram
         integer duration_ticks
         integer is_favorite
         integer view_count
+        string last_view_at_utc
         string state
     }
     ASSETS {
@@ -97,7 +98,7 @@ their AST JSON; navigation contexts hold ordered item IDs.
 | `collections` | Named group of items. Deleting one clears item and pending-upload memberships and keeps the items. |
 | `categories` | Name, query text, versioned AST bound to tag IDs, optional media kind, validation state `valid`/`unresolved`/`needs_review`. |
 | `assets` | Immutable byte descriptor (UUID by code): role `primary` or `poster`, bucket/key, size, SHA-256, content type, dimensions, rotation, state `candidate`/`verified`/`published`/`missing`. Candidates have no item yet. Triggers protect bytes, descriptors and ready primaries. |
-| `view_events` | Client event IDs that deduplicate view counts. |
+| `view_events` | Each client event ID counts once per item. A new view updates the item's count and `last_view_at_utc` together. History orders items by this timestamp. |
 | `upload_sessions` | Unfinished or failed upload: client file identity, expected size, part size/count, private incoming key and multipart upload, frozen completion manifest, state, generation. Ready and canceled uploads delete their session. |
 | `upload_parts` | Immutable part size and SHA-256 binding per part number, then the confirmed ETag. |
 | `jobs` | Durable leased work for completion, ingestion, posters, cleanup and deletion. Claims increment `lease_generation`. Heartbeats, progress and results must match the lease. Upload jobs use `progress_json` for current stage measurements and details of a failed attempt. |

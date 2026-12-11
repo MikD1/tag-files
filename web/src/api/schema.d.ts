@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/v1/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items": {
         parameters: {
             query?: never;
@@ -650,6 +666,12 @@ export interface components {
         NewNavigation: {
             /** @description Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query. */
             origin: string;
+            /**
+             * @description Snapshot viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
+             * @enum {string}
+             */
+            source?: "history";
+            anchorId?: components["schemas"]["EntityId"];
             q?: string;
             kind?: components["schemas"]["MediaKind"];
             categoryId?: components["schemas"]["EntityId"];
@@ -673,7 +695,8 @@ export interface components {
             categoryVersion?: components["schemas"]["Version"];
             queryAst?: components["schemas"]["QueryAST"];
             collectionId?: components["schemas"]["EntityId"];
-            sort: components["schemas"]["Sort"];
+            /** @enum {string} */
+            sort: "UploadedDesc" | "UploadedAsc" | "VideoDurationDesc" | "VideoDurationAsc" | "ViewCountDesc" | "ViewCountAsc" | "Random" | "LastViewedDesc";
             seed?: string;
         };
         Neighbors: {
@@ -879,6 +902,30 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listHistory: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ready photos and videos ordered by their most recent recorded view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listItems: {
         parameters: {
             query?: {

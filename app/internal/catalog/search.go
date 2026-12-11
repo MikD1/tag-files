@@ -215,15 +215,19 @@ func selectPage(ctx context.Context, tx *sql.Tx, filter string, args []any, o Li
 		ids = ids[offset:]
 		ids = ids[:min(o.PageSize, len(ids))]
 	}
-	q := dbgen.New(tx)
+	err = p.loadItems(ctx, dbgen.New(tx), ids)
+	return p, err
+}
+
+func (p *Page) loadItems(ctx context.Context, q *dbgen.Queries, ids []int64) error {
 	for _, id := range ids {
 		item, err := get(ctx, q, id)
 		if err != nil {
-			return p, err
+			return err
 		}
 		p.Items = append(p.Items, item)
 	}
-	return p, nil
+	return nil
 }
 
 func orderRandom(ids []int64, seed string) {
@@ -248,8 +252,8 @@ func orderRandom(ids []int64, seed string) {
 // and order can be captured together. It rejects oversized contexts explicitly
 // and never presents a truncated context as the complete search result.
 func Snapshot(ctx context.Context, tx *sql.Tx, options ListOptions, limit int) ([]int64, string, error) {
-	if limit < 1 || limit > 20000 {
-		return nil, "", domain.Invalid("context", "Invalid snapshot limit")
+	if err := validateSnapshotLimit(limit); err != nil {
+		return nil, "", err
 	}
 	o, err := normalize(options)
 	if err != nil {
@@ -276,13 +280,27 @@ func Snapshot(ctx context.Context, tx *sql.Tx, options ListOptions, limit int) (
 	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
-	if len(ids) > limit {
-		return nil, "", domain.Invalid("context", "Navigation is limited to 20000 items; narrow the search")
+	if err := checkSnapshotSize(len(ids), limit); err != nil {
+		return nil, "", err
 	}
 	if o.Sort == Random {
 		orderRandom(ids, o.Seed)
 	}
 	return ids, o.Seed, nil
+}
+
+func validateSnapshotLimit(limit int) error {
+	if limit < 1 || limit > 20000 {
+		return domain.Invalid("context", "Invalid snapshot limit")
+	}
+	return nil
+}
+
+func checkSnapshotSize(count, limit int) error {
+	if count > limit {
+		return domain.Invalid("context", "Navigation is limited to 20000 items; narrow the search")
+	}
+	return nil
 }
 
 func Similar(ctx context.Context, db *sql.DB, id int64, page, pageSize int) (Page, error) {

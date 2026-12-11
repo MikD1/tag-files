@@ -12,13 +12,20 @@ export function readLibrary(url:URL):LibraryState {
  if(collection!==undefined)state.collectionId=collection;if(category!==undefined)state.categoryId=category;
  return state;
 }
-export function apiFilter(s:LibraryState){
- const filter:{q?:string;kind?:Schema<'MediaKind'>;sort:Schema<'Sort'>;page:number;pageSize:number;seed?:string;collectionId?:number;categoryId?:number}={sort:s.sort,page:s.page,pageSize:300};
+export function navigationFilter(s:LibraryState){
+ const filter:{q?:string;kind?:Schema<'MediaKind'>;sort:Schema<'Sort'>;seed?:string;collectionId?:number;categoryId?:number}={sort:s.sort};
  if(s.categoryId!==undefined)filter.categoryId=s.categoryId;
  else {if(s.q)filter.q=s.q;if(s.photos!==s.videos)filter.kind=s.photos?'Image':'Video';}
  if(s.collectionId!==undefined)filter.collectionId=s.collectionId;
  if(s.sort==='Random' && s.seed)filter.seed=s.seed;
  return filter;
+}
+export const pageSize = 300;
+export function apiFilter(s:LibraryState){
+ return {...navigationFilter(s),page:s.page,pageSize};
+}
+export function historyURL(page:number):string {
+ return page > 1 ? `/history?page=${page}` : '/history';
 }
 export function libraryURL(s:LibraryState):string {
  const p=new URLSearchParams();
@@ -27,8 +34,11 @@ export function libraryURL(s:LibraryState):string {
  if(s.seed)p.set('seed',s.seed);if(s.collectionId!==undefined)p.set('collectionId',String(s.collectionId));if(s.categoryId!==undefined)p.set('categoryId',String(s.categoryId));
  return '/library'+(p.size?'?'+p.toString():'');
 }
+export function isHistoryOrigin(origin: string): boolean {
+ return /^\/history\/?(?:\?|$)/.test(origin);
+}
 export function safeOrigin(raw:string|null|undefined):string {
- if(!raw || raw.includes('\\') || !/^\/(library|collections|tags|categories)(\?|\/|$)/.test(raw))return '/library';
+ if(!raw || raw.includes('\\') || !/^\/(library|history|collections|tags|categories)(\?|\/|$)/.test(raw))return '/library';
  return raw;
 }
 export function viewerURL(id:number,context:string,origin:string):string {

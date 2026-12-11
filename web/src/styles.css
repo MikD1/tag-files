@@ -334,6 +334,16 @@ fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .production-options [data-menu-item][aria-checked="true"] { background: var(--selection); color: var(--selection-text); }
 .media-placeholder { height: 100%; display: grid; place-items: center; color: var(--muted); }
 .list-thumbnail { width: 90px; height: 64px; }
+.history-results { container-type: inline-size; }
+@container (max-width: 240px) {
+  .history-results table, .history-results tbody { display: block; }
+  .history-results thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .history-results tr { display: grid; gap: 5px; padding: 8px; border-bottom: 1px solid var(--line); }
+  .history-results tr:last-child { border-bottom: 0; }
+  .history-results td, .history-results td:first-child { width: auto; padding: 0; border: 0; min-width: 0; }
+  .history-results .list-thumbnail { max-width: 100%; height: auto; }
+  .history-results time { overflow-wrap: anywhere; }
+}
 .entity-footer { display: flex; justify-content: flex-end; gap: 8px; }
 .entity-footer .danger { margin-right: auto; }
 .organization-card { position: relative; }
