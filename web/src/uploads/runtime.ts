@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { invalidateLibrary } from '../api/queries';
+import { invalidateLibrary, queryClient } from '../api/queries';
 import { UploadCoordinator } from './coordinator';
 import { uploadAPI } from './api';
 import { hashInWorker } from './worker-client';
@@ -11,7 +11,7 @@ export function getUploadCoordinator(): UploadCoordinator {
     storage: { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
     hash: hashInWorker,
     sendPart: sendPartXHR,
-    onLibraryChange: () => { void invalidateLibrary(); },
+    onLibraryChange: () => { void invalidateLibrary(queryClient, { resetHistory: false }); },
   });
 }
 export function useUploads(instance: UploadCoordinator = getUploadCoordinator()) {

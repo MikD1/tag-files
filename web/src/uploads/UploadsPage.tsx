@@ -69,7 +69,7 @@ export function UploadsPage({ coordinator = getUploadCoordinator() }: { coordina
           {snapshot.preparing.map((preparing) => <tr key={preparing.id} data-testid="upload-job">
             <td><MediaName name={preparing.filename}/></td>
             <td><span className="status-badge">{preparationStage(preparing)}</span></td>
-            <td><PreparationProgress row={preparing} observedAt={snapshot.observedAt}/></td>
+            <td><div className="upload-progress"><PreparationProgress row={preparing} observedAt={snapshot.observedAt}/></div></td>
             <td><div className="upload-actions"><Button icon="close" label="Cancel upload" className="ghost icon-button" disabled={!preparing.cancellable} onClick={() => coordinator.cancelPreparation(preparing.id)}/></div></td>
           </tr>)}
           {snapshot.rows.map((row) => {
@@ -83,7 +83,7 @@ export function UploadsPage({ coordinator = getUploadCoordinator() }: { coordina
                   <button type="button" className="upload-details-link" aria-haspopup="dialog" aria-label={`View error details for ${row.session.filename}`} onClick={openDetails}>View error details</button></>}
                 {row.needsFile && <small className="upload-status-detail">Choose the original file to continue.</small>}
               </td>
-              <td><UploadProgress row={row} observedAt={snapshot.observedAt}/></td>
+              <td><div className="upload-progress"><UploadProgress row={row} observedAt={snapshot.observedAt}/></div></td>
               <td><div className="upload-actions">
                 {!failed && <CopyUploadID id={row.id}/>}
                 {row.needsFile && <Button className="secondary small" icon="upload" onClick={() => chooseOriginal(row.id)}>Choose file</Button>}

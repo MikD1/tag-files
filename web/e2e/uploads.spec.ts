@@ -1,6 +1,38 @@
 import { expect, test } from '@playwright/test';
 import type { UploadSession } from '../src/uploads/types';
 
+for (const width of [1280, 891, 390, 320]) {
+  test(`upload rows stay in place when elapsed time becomes an estimate at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const startedAt = new Date(Date.now() - 150_000).toISOString();
+    const video = {
+      id: crypto.randomUUID(), batchId: crypto.randomUUID(), clientFileId: crypto.randomUUID(),
+      filename: 'birthday.mp4', state: 'processing', size: 20_000_000, partSize: 32 * 1024 ** 2, partCount: 1,
+      parts: [], generation: 1, activity: {
+        stage: 'encoding_video', startedAt, attempt: 1, completed: 0, total: 1_199_000_000, unit: 'microseconds',
+      },
+    } satisfies UploadSession;
+    const photo: UploadSession = {
+      ...video, id: crypto.randomUUID(), clientFileId: crypto.randomUUID(), filename: 'garden.jpg',
+      state: 'queued', activity: { stage: 'queued', startedAt, attempt: 0 },
+    };
+    await page.route('**/api/v1/upload-batches', route => route.fulfill({ json: [{ id: video.batchId, sessions: [video, photo] }] }));
+    await page.goto('/uploads');
+    const progress = page.getByRole('progressbar');
+    const layout = () => Promise.all([
+      page.getByText('Encoding video'), progress, page.getByRole('button', { name: 'Cancel upload' }).first(),
+      page.getByText(photo.filename),
+    ].map(locator => locator.boundingBox()));
+    await expect(progress).toHaveAttribute('aria-valuetext', /elapsed/);
+    const before = await layout();
+
+    video.activity.completed = 122_000_000;
+    await expect(progress).toHaveAttribute('aria-valuetext', /left in this stage/);
+    expect(await layout()).toEqual(before);
+    expect(await page.locator('.table-scroll').evaluate(table => table.scrollWidth - table.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}
+
 test('tracks a server-side stage through failure and opens the retained diagnostic by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const startedAt = new Date(Date.now() - 12_000).toISOString();

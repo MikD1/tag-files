@@ -46,6 +46,7 @@ when the library has a last view time. The list shows up to 300 items per page.
 
 The viewer records a view after three seconds. Viewing the same item again
 moves its row to the top. Browsing previews leaves the order intact.
+Background uploads finish without interrupting the list or losing your scroll position.
 
 ## Items
 
@@ -116,8 +117,9 @@ moves its row to the top. Browsing previews leaves the order intact.
 - Upload progress follows the current stage. After transfer, the row shows when
   the server is waiting, verifying the upload, preparing media or saving it.
   Measured stages show bytes or video time and a percentage. Once enough progress
-  is available, the row estimates the time left in that stage. Queue entries
-  show elapsed time and automatic retries show a countdown.
+  is available, the row estimates the time left in that stage. The estimate
+  appears below the amount so the controls stay in place as progress changes.
+  Queue entries show elapsed time and automatic retries show a countdown.
 - A finished upload disappears from the queue when its item appears in the library.
 - Uploads resume after a reload or restart: choosing the same file again (same
   size and SHA-256) skips parts already stored. Commands saved in the browser are

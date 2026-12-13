@@ -14,7 +14,9 @@ export const itemQuery=(id:number)=>queryOptions({queryKey:['item',id],queryFn:a
 export const tagsQuery=queryOptions({queryKey:['tags'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/tags',{signal}))});
 export const collectionsQuery=queryOptions({queryKey:['collections'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/collections',{signal}))});
 export const categoriesQuery=queryOptions({queryKey:['categories'],queryFn:async({signal})=>unwrap(await api.GET('/api/v1/categories',{signal}))});
-export async function invalidateLibrary(client = queryClient) {
+export async function invalidateLibrary(client = queryClient, { resetHistory = true } = {}) {
   const keys = ['items', 'item', 'collections', 'tags', 'categories', 'tag-statistics'];
-  await Promise.all([client.resetQueries({ queryKey: ['history'] }), ...keys.map(key => client.invalidateQueries({ queryKey: [key] }))]);
+  const updates = keys.map(key => client.invalidateQueries({ queryKey: [key] }));
+  if (resetHistory) updates.push(client.resetQueries({ queryKey: ['history'] }));
+  await Promise.all(updates);
 }

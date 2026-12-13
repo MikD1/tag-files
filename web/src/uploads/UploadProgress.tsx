@@ -2,15 +2,19 @@ import type { BrowserPass, PreparingUpload, UploadRow } from './coordinator';
 
 import { bytes, duration, measuredProgress } from './stages';
 
-export function ProgressBar({ value, name, description }: { value?: number; name: string; description?: string }) {
+export function ProgressBar({ value, name, description, timing }: {
+  value?: number; name: string; description?: string; timing?: string | undefined;
+}) {
   const percent = value === undefined ? undefined : Math.max(0, Math.min(100, Math.floor(value * 100)));
   return <>
-    {percent !== undefined && <div className="progress-label"><span>{percent}%</span></div>}
-    <div className="progress-track" role="progressbar" aria-label={`Progress for ${name}`}
-      aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={description}>
-      <div className={percent === undefined ? 'progress-fill indeterminate' : 'progress-fill'} style={percent !== undefined ? { width: `${percent}%` } : undefined}/>
+    <div className="progress-label">
+      <div className="progress-track" role="progressbar" aria-label={`Progress for ${name}`}
+        aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={description && timing ? `${description} · ${timing}` : description}>
+        <div className={percent === undefined ? 'progress-fill indeterminate' : 'progress-fill'} style={percent !== undefined ? { width: `${percent}%` } : undefined}/>
+      </div>
+      <span>{percent !== undefined && `${percent}%`}</span>
     </div>
-    {description && <small className="upload-status-detail">{description}</small>}
+    {description && <small className="upload-status-detail">{description}{timing && <><br/>{timing}</>}</small>}
   </>;
 }
 
@@ -29,7 +33,7 @@ function BrowserProgress({ name, done, total, pass, observedAt }: {
     const label = pass.partNumber && pass.size < total ? `part ${pass.partNumber}` : 'this stage';
     timing = stageTime((observedAt - pass.startedAt) / 1000, done - pass.offset, pass.size, label);
   }
-  return <ProgressBar name={name} value={done / total} description={[sizeText, timing].filter(Boolean).join(' · ')}/>;
+  return <ProgressBar name={name} value={done / total} description={sizeText} timing={timing}/>;
 }
 
 export function PreparationProgress({ row, observedAt }: { row: PreparingUpload; observedAt: number }) {
@@ -61,5 +65,5 @@ export function UploadProgress({ row, observedAt }: { row: UploadRow; observedAt
   const measured = measuredProgress(activity);
   if (!measured) return <ProgressBar name={name} {...(elapsedText && { description: elapsedText })}/>;
   const timing = stageTime(elapsed, measured.completed, measured.total, 'this stage');
-  return <ProgressBar name={name} value={measured.completed / measured.total} description={[measured.description, timing].filter(Boolean).join(' · ')}/>;
+  return <ProgressBar name={name} value={measured.completed / measured.total} description={measured.description} timing={timing}/>;
 }

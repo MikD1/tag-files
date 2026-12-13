@@ -66,6 +66,38 @@ test('History shows each last view in local time and preserves viewer order acro
   })).toBeLessThanOrEqual(1);
 });
 
+test('History keeps the visible rows and scroll position when a background upload finishes', async ({ page, request }) => {
+  const photo = await recordView(request, 76);
+  const items = Array.from({ length: 25 }, (_, i) => ({ ...photo, id: i + 1 }));
+  const session: Schema<'UploadSession'> = {
+    id: crypto.randomUUID(), batchId: crypto.randomUUID(), clientFileId: crypto.randomUUID(),
+    filename: 'sample.mp4', state: 'processing', size: 12, partSize: 32 * 1024 ** 2, partCount: 1,
+    parts: [], generation: 1,
+  };
+  let finished = false;
+  await page.route('**/api/v1/upload-batches', route => route.fulfill({
+    json: finished ? [] : [{ id: session.batchId, sessions: [session] }],
+  }));
+  await page.route('**/api/v1/history?*', route => {
+    // Keep any background refresh pending so a fast response cannot hide a cleared table.
+    if (finished) return;
+    return route.fulfill({ json: { items, totalItems: items.length, page: 1, totalPages: 1, pageSize: 300 } });
+  });
+  await page.goto('/history');
+  const pending = page.getByLabel('1 pending uploads');
+  await expect(pending).toBeVisible();
+  const previews = page.locator('main a[data-item-id]');
+  await expect(previews).toHaveCount(items.length);
+  await previews.last().scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => window.scrollY);
+  expect(position).toBeGreaterThan(0);
+
+  finished = true;
+  await expect(pending).toHaveCount(0);
+  await expect(previews.last()).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(position);
+});
+
 test('opening a History preview URL in a new tab keeps arrows and a return to History', async ({ page, context, request }) => {
   const photo = await recordView(request, 72);
   const newest = await recordView(request, 73);
