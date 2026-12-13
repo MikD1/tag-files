@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Schema } from '../api/client';
+import { loadHistory } from '../api/queries';
 import { RouteError } from '../App';
 import { loadViewerNavigation } from '../viewer/navigation';
 import { HistoryPage } from './HistoryPage';
@@ -19,11 +20,11 @@ const contextId = '00000000-0000-4000-8000-000000000001';
 
 function renderHistory(path: string, fetcher: (request: Request) => Promise<Response>) {
   vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([
-    { path: '/history', Component: HistoryPage },
+    { path: '/history', Component: HistoryPage, loader: ({ request }) => loadHistory(request, client), HydrateFallback: () => <p>Loading…</p> },
     { path: '/content/:id', loader: loadViewerNavigation, ErrorBoundary: RouteError, HydrateFallback: () => <p>Loading…</p>, element: <h1>Viewer</h1> },
   ], { initialEntries: [path] });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<MantineProvider env="test"><QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider></MantineProvider>);
   return router;
 }
@@ -31,6 +32,38 @@ function renderHistory(path: string, fetcher: (request: Request) => Promise<Resp
 afterEach(() => vi.unstubAllGlobals());
 
 describe('History navigation', () => {
+  it('waits for the new History order if recording a view interrupts the return request', async () => {
+    const client = new QueryClient();
+    const fetcher = vi.fn(async () => Response.json({ items: [photo, video], page: 1, totalPages: 1, totalItems: 2, pageSize: 300 }));
+    fetcher.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetcher);
+
+    const loading = loadHistory(new Request('http://localhost/history'), client);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await client.resetQueries({ queryKey: ['history'] });
+    await loading;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(['history', 1])).toMatchObject({ items: [photo, video] });
+  });
+
+  it('renders the loaded rows if a view clears the cache just before History mounts', async () => {
+    const client = new QueryClient();
+    const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+    fetcher.mockResolvedValueOnce(Response.json({ items: [photo], page: 1, totalPages: 1, totalItems: 1, pageSize: 300 }));
+    vi.stubGlobal('fetch', fetcher);
+    const router = createMemoryRouter([{
+      path: '/history', Component: HistoryPage, HydrateFallback: () => null,
+      loader: async ({ request }) => {
+        const result = await loadHistory(request, client);
+        await client.resetQueries({ queryKey: ['history'], type: 'inactive' });
+        return result;
+      },
+    }], { initialEntries: ['/history'] });
+    render(<MantineProvider env="test"><QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider></MantineProvider>);
+    expect(await screen.findByRole('link', { name: 'Photo without tags' })).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     { count: 20_001, source: { orderedIds: [6, 8] } },
     { count: 20_000, source: { anchorId: 8 } },
@@ -129,6 +162,7 @@ describe('History navigation', () => {
       return Response.json({ items: [], totalItems: 0, page: 1, totalPages: 0, pageSize: 300 });
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load history');
+    expect(count).toBe(1);
     expect(screen.queryByText('No viewed media yet')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'No viewed media yet' })).toBeVisible();

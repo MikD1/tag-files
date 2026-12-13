@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ViewerPage } from './ViewerPage';
 import type { Schema } from '../api/client';
 const context = '00000000-0000-4000-8000-000000000001';
@@ -50,11 +50,32 @@ function setup(options: { related?: number; siblings?: number; untagged?: boolea
     else throw new Error(`Unexpected API route: ${request.method} ${url.pathname}`);
     return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  render(<MantineProvider env="test" theme={{ components: { Popover: { defaultProps: { hideDetached: false } } } }}><QueryClientProvider client={client}><MemoryRouter initialEntries={[`/content/1?context=${context}&origin=%2Flibrary%3Fpage%3D2`]}><Routes><Route path="/content/:id" element={<ViewerPage/>}/><Route path="/library" element={<h1>Results</h1>}/></Routes></MemoryRouter></QueryClientProvider></MantineProvider>);
+  const router = createMemoryRouter([
+    { path: '/content/:id', Component: ViewerPage },
+    { path: '/library', element: <h1>Results</h1> },
+  ], { initialEntries: [`/content/1?context=${context}&origin=%2Flibrary%3Fpage%3D2`] });
+  render(<MantineProvider env="test" theme={{ components: { Popover: { defaultProps: { hideDetached: false } } } }}><QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider></MantineProvider>);
   return { calls, client };
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('canonical inline viewer', () => {
+  it.each([
+    { previous: '/library', state: { resultsKey: 'results' }, action: 'POP' },
+    { previous: '/uploads', state: null, action: 'PUSH' },
+  ])('returns from a missing item with $action when opened from $previous', async ({ previous, state, action }) => {
+    vi.stubGlobal('fetch', async () => Response.json({ detail: 'Deleted' }, { status: 404 }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter([
+      { path: '/content/:id', Component: ViewerPage },
+      { path: '/library', element: <h1>Results</h1> },
+      { path: '/uploads', element: <h1>Uploads</h1> },
+    ], { initialEntries: [{ pathname: previous, key: 'results' }, { pathname: '/content/1', search: '?origin=%2Flibrary', state }] });
+    render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>);
+    await screen.findByRole('heading', { name: 'Media not found' });
+    await userEvent.click(screen.getByRole('link', { name: 'Back to results' }));
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeVisible();
+    expect(router.state.historyAction).toBe(action);
+  });
   it('keeps zoom through rotation, resets both together and preserves browser zoom keys', async () => {
     setup(); const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Image tools' }));

@@ -1,31 +1,27 @@
-import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Navigate, useLoaderData, useLocation, useNavigate } from 'react-router';
 import { errorMessage, type Schema } from '../api/client';
-import { historyQuery } from '../api/queries';
+import { historyQuery, type loadHistory } from '../api/queries';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { MediaLink } from './MediaLink';
 import { ResultPages } from './ResultPages';
-import { historyURL, positiveID } from './url';
+import { historyURL } from './url';
 
 const lastViewedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const snapshotLimit = 20_000;
 
 export function HistoryPage() {
+  const result = useLoaderData<typeof loadHistory>();
+  return <HistoryResults key={result.page} {...result}/>;
+}
+
+function HistoryResults({ page, rows }: Awaited<ReturnType<typeof loadHistory>>) {
   const location = useLocation();
   const navigate = useNavigate();
-  const page = positiveID(new URLSearchParams(location.search).get('page')) ?? 1;
-  const { data, error, refetch } = useQuery(historyQuery(page));
+  // A view receipt can clear the cache between the loader and the first render.
+  const { data = rows, error, refetch } = useQuery(historyQuery(page));
   const origin = historyURL(page);
-  const restoreFocus = (location.state as { restoreItemFocus?: number } | null)?.restoreItemFocus;
-  const restored = useRef<string | null>(null);
-  useEffect(() => {
-    if (!data || restoreFocus === undefined || restored.current === location.key) return;
-    restored.current = location.key;
-    const link = document.querySelector<HTMLAnchorElement>(`a[data-item-id="${restoreFocus}"]`);
-    (link ?? document.getElementById('workspace'))?.focus({ preventScroll: true });
-  }, [data, restoreFocus, location.key]);
 
   if (data && page > Math.max(1, data.totalPages)) {
     return <Navigate to={historyURL(Math.max(1, data.totalPages))} replace state={location.state}/>;

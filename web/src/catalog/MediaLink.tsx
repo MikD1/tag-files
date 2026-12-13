@@ -1,10 +1,11 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { Tooltip } from '@mantine/core';
 import { errorMessage, unwrap, type Schema } from '../api/client';
 import { Icon } from '../components/Icon';
 import { mediaName } from '../viewer/labels';
 import { createViewerContext } from '../viewer/navigation';
+import { isPlainClick } from '../viewer/return';
 import { viewerURL } from './url';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function MediaLink({ item, navigation, previewSearch, list = false }: Props) {
+  const location = useLocation();
   const navigate = useNavigate();
   const pending = useRef(false);
   const [error, setError] = useState('');
@@ -23,14 +25,16 @@ export function MediaLink({ item, navigation, previewSearch, list = false }: Pro
     .find(src => src && !failedSources.has(src));
 
   async function open(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!isPlainClick(event)) return;
     event.preventDefault();
     if (pending.current) return;
+    const link = event.currentTarget;
     pending.current = true;
     setError('');
     try {
       const context = unwrap(await createViewerContext(navigation));
-      await navigate(viewerURL(item.id, context.contextId, navigation.origin));
+      if (!link.isConnected) return;
+      await navigate(viewerURL(item.id, context.contextId, navigation.origin), { state: { resultsKey: location.key } });
     } catch (error) {
       setError(errorMessage(error));
     } finally {

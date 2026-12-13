@@ -17,7 +17,9 @@ export function useViewOpening(id: number, enabled: boolean) {
           try {
             const item = unwrap(await api.POST('/api/v1/items/{id}/views', { params: { path: { id: current.id } }, body: { eventId: current.eventId } }));
             acceptItem(client, item);
-            void client.resetQueries({ queryKey: ['history'] });
+            // A late receipt can arrive after Back. Keep visible rows during the refresh.
+            void client.resetQueries({ queryKey: ['history'], type: 'inactive' });
+            void client.invalidateQueries({ queryKey: ['history'], type: 'active' });
             return;
           } catch (error) {
             if (attempt === 1 || (error instanceof ApiError && error.status < 500 && error.status !== 408)) throw error;

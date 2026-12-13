@@ -1,15 +1,34 @@
-import {useEffect,useState} from 'react';
-import {NavLink,Outlet,ScrollRestoration,useRouteError,useLocation,Link} from 'react-router';
+import {useEffect,useRef,useState} from 'react';
+import {NavLink,Outlet,ScrollRestoration,useRouteError,useLocation,Link,matchPath,type Location} from 'react-router';
 import {Button} from './components/Button';
 import {Icon} from './components/Icon';
 import {readPreferences,savePreferences,type Preferences} from './preferences';
-import {isHistoryOrigin,safeOrigin} from './catalog/url';
+import {isHistoryOrigin,positiveID,safeOrigin} from './catalog/url';
+import {resultsKey} from './viewer/return';
 import {errorMessage} from './api/client';
 import {useUploads} from './uploads/runtime';
 
 export interface AppContext {preferences:Preferences;setPreferences:(p:Preferences)=>void}
+
+function useResultFocus(location: Location) {
+ const previous = useRef<Location | null>(null);
+ useEffect(() => {
+  const from = previous.current;
+  previous.current = location;
+  // Back reuses the original results entry, so the last item is on the entry we left.
+  const id = from && resultsKey(from.state) === location.key
+   ? positiveID(matchPath('/content/:id', from.pathname)?.params.id)
+   : location.state?.restoreItemFocus;
+  if (!Number.isSafeInteger(id)) return;
+  const link = document.querySelector<HTMLAnchorElement>(`a[data-item-id="${id}"]`);
+  (link ?? document.getElementById('workspace'))?.focus({ preventScroll: true });
+ }, [location]);
+}
+
 export function App(){
- const {pathname,search}=useLocation();
+ const location=useLocation();
+ useResultFocus(location);
+ const {pathname,search}=location;
  const origin=safeOrigin(new URLSearchParams(search).get('origin'));
  const viewerSection=isHistoryOrigin(origin)?'/history':'/library';
  const activeSection=pathname.startsWith('/content/')?viewerSection:pathname.replace(/\/$/,'');

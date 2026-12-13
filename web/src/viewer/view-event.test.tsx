@@ -1,6 +1,6 @@
 import { StrictMode, type ReactNode } from 'react';
 import { renderHook, act } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useViewOpening } from './view-event';
 const item = { id: 1, mediaKind: 'Image', description: null, uploadedAt: '2026-01-01T00:00:00Z', tags: [], collectionId: null, isFavorite: false, viewCount: 1, lastViewAt: null, durationSeconds: null, processingState: 'ready', version: 1 };
@@ -14,6 +14,22 @@ function setup() {
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('one three-second view event per opening', () => {
+  it('refreshes History without clearing visible rows when a view receipt arrives after Back', async () => {
+    vi.useFakeTimers();
+    const { client, wrapper } = setup();
+    const queryKey = ['history', 1];
+    const rows = { items: [item] };
+    client.setQueryData(queryKey, rows);
+    const refresh = vi.fn(() => new Promise<typeof rows>(() => {}));
+    const history = new QueryObserver(client, { queryKey, queryFn: refresh, staleTime: Infinity });
+    const unsubscribe = history.subscribe(() => {});
+    renderHook(() => useViewOpening(1, true), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(queryKey)).toEqual(rows);
+    unsubscribe();
+  });
+
   it('does not count before three seconds and StrictMode/effect rerenders retain one event UUID', async () => {
     vi.useFakeTimers(); const { calls, wrapper, client } = setup();
     client.setQueryData(['history', 2], { items: [] });

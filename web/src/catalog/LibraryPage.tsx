@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {useState,type CSSProperties} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router';
 import {Menu} from '@mantine/core';
 import {useQuery} from '@tanstack/react-query';
@@ -17,15 +17,14 @@ const sorts:[Schema<'Sort'>,string,IconName][]=[['UploadedDesc','Uploaded ↓','
 const defaultState=()=>readLibrary(new URL('/library',location.origin));
 export function LibraryPage({preferences,onPreferences}:{preferences:Preferences;onPreferences:(p:Preferences)=>void}){
  const loc=useLocation();const state=readLibrary(new URL(loc.pathname+loc.search,location.origin));
- return <Library key={loc.key} restoreFocus={(loc.state as {restoreItemFocus?:number}|null)?.restoreItemFocus} state={state} preferences={preferences} onPreferences={onPreferences}/>;
+ return <Library key={loc.key} state={state} preferences={preferences} onPreferences={onPreferences}/>;
 }
-function Library({state,preferences,onPreferences,restoreFocus}:{restoreFocus?:number|undefined;state:LibraryState;preferences:Preferences;onPreferences:(p:Preferences)=>void}){
+function Library({state,preferences,onPreferences}:{state:LibraryState;preferences:Preferences;onPreferences:(p:Preferences)=>void}){
  const result=useQuery(itemsQuery(state));const collections=useQuery(collectionsQuery);const categories=useQuery({...categoriesQuery,enabled:state.categoryId!==undefined});const navigate=useNavigate();
  const activeCategory=categories.data?.find(category=>category.id===state.categoryId);
  const [draft,setDraft]=useState<string|null>(null),[error,setError]=useState(''),[pending,setPending]=useState(false),[selected,setSelected]=useState<number[]>([]),[editing,setEditing]=useState<Schema<'Item'>[]|null>(null);
  const queryDraft=draft??activeCategory?.queryText??state.q;
- const focusRestored=useRef(false);const data=result.data;
- useEffect(()=>{if(data&&restoreFocus!==undefined&&!focusRestored.current){focusRestored.current=true;(document.querySelector<HTMLAnchorElement>(`a[data-item-id="${restoreFocus}"]`)??document.getElementById('workspace'))?.focus({preventScroll:true});}},[restoreFocus,data]);
+ const data=result.data;
  const effective={...state,photos:activeCategory?activeCategory.mediaKind==='Image':state.photos,videos:activeCategory?activeCategory.mediaKind==='Video':state.videos,seed:data?.seed??state.seed};const origin=libraryURL(effective);
  const source={origin,...navigationFilter(effective)};
  const chosen=sorts.find(s=>s[0]===state.sort)!;

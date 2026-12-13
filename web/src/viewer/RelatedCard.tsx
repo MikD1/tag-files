@@ -1,24 +1,28 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { Tooltip } from '@mantine/core';
 import { api, errorMessage, unwrap, type Schema } from '../api/client';
 import { viewerURL } from '../catalog/url';
 import { Icon } from '../components/Icon';
 import { mediaName } from './labels';
+import { fromViewer, isPlainClick } from './return';
 export function RelatedCard({ item, source }: { item: Schema<'Item'>; source: Schema<'NewNavigation'> }) {
+  const location = useLocation();
   const navigate = useNavigate();
   const pending = useRef(false);
   const request = useRef<{ operationId: string; body: Schema<'NewNavigation'> } | null>(null);
   const [error, setError] = useState('');
   const [posterFailed, setPosterFailed] = useState(false);
   async function open(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (!isPlainClick(event)) return;
     event.preventDefault(); if (pending.current) return;
+    const link = event.currentTarget;
     pending.current = true; setError('');
     const command = request.current ??= { operationId: crypto.randomUUID(), body: structuredClone(source) };
     try {
       const context = unwrap(await api.POST('/api/v1/navigation-contexts', { params: { header: { 'Idempotency-Key': command.operationId } }, body: command.body }));
-      await navigate(viewerURL(item.id, context.contextId, command.body.origin));
+      if (!link.isConnected) return;
+      await navigate(viewerURL(item.id, context.contextId, command.body.origin), fromViewer(location));
     } catch (error) { setError(errorMessage(error)); }
     finally { pending.current = false; }
   }

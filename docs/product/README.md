@@ -28,9 +28,9 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
   its stored query and media kind.
 - Grid and list pages show up to 300 ready items, including in search results,
   categories and collections.
-- Sorts: upload date, video duration and view count, each ascending or
-  descending, and Random, which is stable for a seed; each new search gets a new
-  seed.
+- Sort by upload date, video duration or view count in either direction.
+  Random saves a seed in the URL so returning to results keeps their order.
+  A new random search or a link without a seed gets a new one.
 - Grid or list view and seven density levels. Multi-select and bulk editing
   (1–500 items) exist in list view only.
 - View counts appear in the viewer and can be used to sort the library.
@@ -90,10 +90,17 @@ Background uploads finish without interrupting the list or losing your scroll po
 - Opening an item from a list snapshots the list order for up to 20,000 items
   for 24 hours; previous/next follow that order and skip items that are no longer
   ready.
+- When you open an item from Library or History in the same tab, **Back to
+  results** and browser Back both restore the original page and scroll position.
+  Browsing with the arrows counts as one visit. Browser Forward reopens the
+  last item you reached.
+- Opening a Similar or collection preview adds a step. Both Back buttons return
+  to the preceding item. On a direct link or in a new tab, **Back to results**
+  opens the linked results page or Library.
 - When you open a History preview, including in a new browser tab, the viewer
   arrows keep the order from that moment. If History contains more than 20,000
-  items, the arrows browse the page you opened. **Back to results** returns
-  to that History page with the latest viewing order.
+  items, the arrows browse the page you opened. Returning to History shows the
+  latest viewing order, even if the item you opened moved to the top.
 - Photos support 25–400% zoom and display-only rotation. Use ←/→ to browse
   inline or in fullscreen. The current photo and its count stay visible until
   the next photo is ready. Escape leaves fullscreen at the current photo.
