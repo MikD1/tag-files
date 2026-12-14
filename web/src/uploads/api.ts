@@ -2,6 +2,8 @@ import { api, unwrap } from '../api/client';
 import type { UploadAPI } from './coordinator';
 
 export const uploadAPI: UploadAPI = {
+  async collections() { return unwrap(await api.GET('/api/v1/collections')); },
+  async createCollection(body, operationId) { return unwrap(await api.POST('/api/v1/collections', { params: { header: { 'Idempotency-Key': operationId } }, body })); },
   async list() { return unwrap(await api.GET('/api/v1/upload-batches')); },
   async get(id) { return unwrap(await api.GET('/api/v1/upload-sessions/{id}', { params: { path: { id } } })); },
   async create(body, operationId) { return unwrap(await api.POST('/api/v1/upload-sessions', { params: { header: { 'Idempotency-Key': operationId } }, body })); },

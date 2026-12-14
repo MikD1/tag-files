@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-14
 ---
@@ -20,6 +20,13 @@ collection or splitting the selection by hand.
 - Keep ordinary file uploads and their optional destination. Drag and drop is out of scope.
 
 ## Outcome
+
+Add media now offers a keyboard-accessible folder picker with a preview,
+parent choice and duplicate-name warning. Imports preserve nested paths and
+split files into batches of up to 500 per destination. Large file selections
+use the same batching. The browser fingerprints files before creating the
+tree and retains progress for recovery. Canceling keeps submitted work.
+No new server configuration or follow-up tasks.
 
 ---
 
@@ -63,4 +70,39 @@ flowchart LR
 
 ## Plan
 
+- [x] Validate relative folder selections and preview the eligible tree in the existing dialog.
+- [x] Persist confirmed imports, create parents first and submit per-destination batches of up to 500.
+- [x] Support retry, cancellation and reload with immutable commands and verified local files.
+- [x] Cover ordinary uploads, conflicts, skipped files, replays, batch boundaries and keyboard access.
+- [x] Update the guides, run web and browser checks, review and resolve findings.
+
 ## Log
+
+- Start from gxug (97e89f5). The import uses its directory, parent field and
+  normal creation commands. It has no dependency on grouped browsing.
+- Hash the whole selection before creating anything for folders and large
+  selections. The first upload starts later, but reselecting remaining files
+  can check their original SHA-256. Closing the tab during this initial pass
+  requires starting the selection again and leaves no remote changes.
+- Cancel stops unsubmitted work. Previously submitted batches stay in the
+  normal queue, where their individual transfers can be canceled separately.
+- The first real Docker run exposed two immediate HTTP 503 upload_busy
+  responses for the third file while the worker was finishing the first two.
+  Honor Retry-After on transient part contention after checking whether the
+  part was accepted. This can delay the next attempt by five seconds.
+- Independent review found three recovery issues. Refresh the live queue
+  when canceling a paused command. Accept an expired batch receipt only
+  when the entire batch can be identified in the live queue. Preassign
+  operation keys and reject stale edits from another tab, which can require
+  reloading that tab. Count live sessions once while reconciling.
+- Browser tests interrupt a tree after its first child, reload, then select
+  the original folder. A real storage run drops the first collection reply,
+  verifies two direct files in abc and one in xyz and checks restart.
+- A second review reproduced replay after cancellation in another tab.
+  Recheck the saved command after looking up its outcome and before
+  sending it again. Regression tests cover both command types.
+- Passed scripts/check-web (191 tests), all 66 browser tests and the Docker
+  upload and restart checks. Also tested a temporary combined export with
+  5t2h. The real Library returned exactly two cards during the folder test,
+  with direct counts 2 and 1. The combined export passed scripts/check,
+  then the final web rerun (199 tests) and all 76 browser tests.

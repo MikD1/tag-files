@@ -4,9 +4,11 @@ import type { PartBinding } from './coordinator';
 class TestXHR extends EventTarget {
   upload = new EventTarget();
   headers = new Map<string, string>();
+  responseHeaders = new Headers();
   method = ''; url = ''; body: unknown; status = 0; response: unknown; responseType = ''; timeout = 0;
   open(method: string, url: string) { this.method = method; this.url = url; }
   setRequestHeader(key: string, value: string) { this.headers.set(key, value); }
+  getResponseHeader(key: string) { return this.responseHeaders.get(key); }
   send(body: unknown) { this.body = body; }
   abort() { this.dispatchEvent(new Event('abort')); }
   answer(status: number, response: unknown) { this.status = status; this.response = response; this.dispatchEvent(new Event('load')); }
@@ -36,6 +38,13 @@ describe('same-origin binary part transport', () => {
     const pending = sendPartXHR(binding, new Blob(['data']), abort.signal, () => undefined, () => xhr as unknown as XMLHttpRequest);
     abort.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('passes the server retry delay and busy problem to the coordinator', async () => {
+    const xhr = new TestXHR();
+    const pending = sendPartXHR(binding, new Blob(['data']), new AbortController().signal, () => undefined, () => xhr as unknown as XMLHttpRequest);
+    xhr.responseHeaders.set('Retry-After', '5');
+    xhr.answer(503, { code: 'upload_busy', status: 503 });
+    await expect(pending).rejects.toMatchObject({ status: 503, retryAfterSeconds: 5, problem: { code: 'upload_busy' } });
   });
   it('preserves Problem Details for a rejected binding and treats timeout as an uncertain outcome', async () => {
     const xhr = new TestXHR();

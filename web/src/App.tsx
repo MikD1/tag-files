@@ -7,6 +7,7 @@ import {isHistoryOrigin,positiveID,safeOrigin} from './catalog/url';
 import {resultsKey} from './viewer/return';
 import {errorMessage} from './api/client';
 import {useUploads} from './uploads/runtime';
+import {pendingUploadCount} from './uploads/stages';
 
 export interface AppContext {preferences:Preferences;setPreferences:(p:Preferences)=>void}
 
@@ -36,7 +37,7 @@ export function App(){
  const origin=safeOrigin(new URLSearchParams(search).get('origin'));
  const viewerSection=isHistoryOrigin(origin)?'/history':'/library';
  const activeSection=pathname.startsWith('/content/')?viewerSection:pathname.replace(/\/$/,'');
- const uploads=useUploads();const uploadCount=uploads.rows.length+uploads.preparing.length;
+ const uploadCount=pendingUploadCount(useUploads());
  const [preferences,setPreferences]=useState(readPreferences);
  useEffect(()=>{savePreferences(preferences);document.documentElement.classList.toggle('sidebar-collapsed',!preferences.sidebarOpen);},[preferences]);
  const links=[['/library','Library','library'],['/history','History','history'],['/collections','Collections','folder'],['/tags','Tags','tag'],['/categories','Categories','bookmark']] as const;

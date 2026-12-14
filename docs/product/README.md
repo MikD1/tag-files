@@ -132,9 +132,26 @@ Background uploads finish without interrupting the list or losing your scroll po
 
 ## Uploads
 
-- Files are chosen in the browser, optionally with a target collection; tags
-  are added after upload. Only photos and video are accepted. Limits and
-  conversions: [media pipeline](../architecture/media-pipeline.md).
+- **Add media** opens the file picker. Its arrow offers **Choose files** and,
+  in supported browsers, **Choose folder**. Files can go to one existing
+  collection. Add tags after upload.
+- Choosing a folder previews the root name, parent, number of eligible files,
+  new collections and skipped files. The browser uses file types and extensions
+  as hints. The server verifies each photo or video. See the [media pipeline](../architecture/media-pipeline.md)
+  for limits and conversions.
+- The selected folder becomes a new collection at the top level or under the
+  chosen parent. Each subfolder with eligible files anywhere below it becomes
+  a nested collection. Each file goes into its immediate folder. The preview
+  warns about a same-named sibling. Confirming creates a separate tree every
+  time. Canceling the preview creates nothing.
+- The browser checks all selected files before starting a folder import or
+  sending a selection of more than 500 files. Keep the tab open during this
+  check or start the selection again. Each batch sends up to 500 files to one
+  destination.
+- If an import stops, retry it in Uploads. After a reload, choose the original
+  folder or files for the remaining batches. Submitted files resume individually.
+  Canceling an import stops further submissions and keeps collections and files
+  already added. Cancel submitted uploads individually.
 - Upload progress follows the current stage. After transfer, the row shows when
   the server is waiting, verifying the upload, preparing media or saving it.
   Measured stages show bytes or video time and a percentage. Once enough progress
@@ -142,9 +159,9 @@ Background uploads finish without interrupting the list or losing your scroll po
   appears below the amount so the controls stay in place as progress changes.
   Queue entries show elapsed time and automatic retries show a countdown.
 - A finished upload disappears from the queue when its item appears in the library.
-- Uploads resume after a reload or restart: choosing the same file again (same
-  size and SHA-256) skips parts already stored. Commands saved in the browser are
-  not resent after 6 days.
+- After a reload or restart, choosing the same file again (same size and SHA-256)
+  skips parts already stored. The browser stops resending saved commands after
+  six days.
 - Select an error row or use **View error details** to see the cause, suggested
   action and available diagnostics. Copy the upload, job or request ID to find
   the corresponding app logs. Server failures stay available after a reload and
