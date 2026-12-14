@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-14
 ---
@@ -20,6 +20,13 @@ collection or splitting the selection by hand.
 - Keep ordinary file uploads and their optional destination. Drag and drop is out of scope.
 
 ## Outcome
+
+Add media now offers a keyboard-accessible folder picker with a preview,
+parent choice and duplicate-name warning. Imports preserve nested paths and
+split files into batches of up to 500 per destination. Large file selections
+use the same batching. The browser fingerprints files before creating the
+tree and retains progress for recovery. Canceling keeps submitted work.
+No new server configuration or follow-up tasks.
 
 ---
 
@@ -67,7 +74,7 @@ flowchart LR
 - [x] Persist confirmed imports, create parents first and submit per-destination batches of up to 500.
 - [x] Support retry, cancellation and reload with immutable commands and verified local files.
 - [x] Cover ordinary uploads, conflicts, skipped files, replays, batch boundaries and keyboard access.
-- [ ] Update the guides, run web and browser checks, review and resolve findings.
+- [x] Update the guides, run web and browser checks, review and resolve findings.
 
 ## Log
 
@@ -91,3 +98,11 @@ flowchart LR
 - Browser tests interrupt a tree after its first child, reload, then select
   the original folder. A real storage run drops the first collection reply,
   verifies two direct files in abc and one in xyz and checks restart.
+- A second review reproduced replay after cancellation in another tab.
+  Recheck the saved command after looking up its outcome and before
+  sending it again. Regression tests cover both command types.
+- Passed scripts/check-web (191 tests), all 66 browser tests and the Docker
+  upload and restart checks. Also tested a temporary combined export with
+  5t2h. The real Library returned exactly two cards during the folder test,
+  with direct counts 2 and 1. The combined export passed scripts/check,
+  then the final web rerun (199 tests) and all 76 browser tests.
