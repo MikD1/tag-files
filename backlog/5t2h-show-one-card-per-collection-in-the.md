@@ -1,0 +1,67 @@
+---
+status: todo  # todo | done | dropped
+priority: p2  # p1 (high) | p2 | p3 (low)
+created: 2026-12-14
+---
+# Show one card per collection in the library
+
+## Summary
+
+Keep hundreds of similar shots from filling the general Library. Show each
+collection with files as one card beside individual photos and videos that
+have no collection. Open a card to browse that collection.
+
+## Decisions
+
+- Give every collection its own card regardless of depth, even with just one file. Parents with only child collections stay out of the general Library.
+- Show the name, cover and count of direct matches. A photo in a child appears only through the child's card.
+- Keep grouping when filtering by Photos or Videos. Use a cover of the selected type.
+- Show every matching file separately in tag searches and categories. People can go straight to a particular shot.
+- Use the same grouping in grid and list views. Only individual files can be selected for bulk editing.
+- Opening a collection enters it. Viewer arrows browse individual files in the current results and skip collection cards.
+
+## Outcome
+
+---
+
+# Agent notes
+
+## Spec
+
+Depends on [gxug](gxug-organize-collections-in-a-hierarchy.md). Independent
+of [qszv](qszv-upload-a-folder-as-nested-collections.md).
+
+### Results and order
+
+```mermaid
+flowchart LR
+    U[Library] --> D{General browsing?}
+    D -->|Yes, including type filters| F[Filter ready files by kind]
+    F --> G[One row per direct collection or standalone file]
+    G --> P[Sort and page cards]
+    D -->|Tag query, category or open collection| I[Existing file results]
+    P --> V[Viewer order for standalone files]
+    I --> W[Existing file navigation]
+```
+
+- Start with `api/openapi.yaml`. Add a grouped read such as `GET /api/v1/library` with kind, sort, seed and pagination. Return typed file or collection entries, card totals, page metadata and seed. Include the collection ID, name, matching direct count and cover. Keep `/items` and its file counts intact. Regenerate with `scripts/generate`.
+- Show grouped results when the tag query is blank and neither a category nor a collection is selected. Even a category with an empty expression returns individual matches. Keep History, Similar, tag statistics, previews and the child section from gxug independent of grouping.
+- In `app/internal/catalog`, filter ready items first. Group by direct collection ID at all depths and keep each unassigned item separate. Distinguish item and collection IDs even when the integers coincide. Count, order and paginate the resulting rows in one read snapshot. Never group a page of files in the browser. Load details only for the requested page.
+- For upload date, duration and views, position a collection at its first matching member under the existing sort, including ties and null handling. Use the oldest matching direct member's poster as a stable cover, with a folder fallback. For Random, shuffle the finished cards with the URL seed and distinct identities for items and collections. Collection size must give no extra chances to appear first.
+
+### UI and navigation
+
+- In `web/src/catalog/LibraryPage.tsx` and `web/src/api/queries.ts`, separate grouped and file cache keys and refresh both after edits or upload publication. Share paging controls with an accurate results label. Show up to 300 cards per page. A collection row has a link and no item actions, checkbox or implicit selection of its cover.
+- The link enters `/library?collectionId=…` on page one with the active type, sort and seed. Preserve Back, scroll and focus on return. Clearing the general tag search restores grouping. When a last page disappears after regrouping, return to a valid remaining page.
+- Add a grouped Library source to `NewNavigation` and `app/internal/navigation`. Snapshot only visible standalone item IDs across pages in the same relative order as the cards, including seeded Random. Reuse the catalog ordering. Keep the 20,000-item limit, expiry and deletion behavior. Inside a collection, arrows follow its direct items. Collection cards never generate item views.
+
+### Acceptance and docs
+
+- With `abc/img1`, `abc/img2`, `abc/xyz/img3`, `abc/empty/other/img4` and loose `img5`, expect cards for `abc` (2), `xyz` (1), `other` (1) and `img5`. Omit `empty`. Moving the last direct file out of a collection removes its card.
+- Test 600 direct members plus 300 loose files giving 301 results over two pages, including equal sort values, repeated names, absent posters and mixed media. Check every sort, stable seeded order, type-specific count and cover, zero matches and a category and tag search each returning 41 individual matches across two collections.
+- Cover grid, list selection, viewer arrows, page-two Back and uploads in browser tests. Retain the first-use performance assertions for the applicable result shape. Run `scripts/check` and `npm --prefix web run test:browser`.
+- Update `docs/product/README.md`, `docs/product/search.md` and the navigation description in `docs/architecture/data-model.md`. No schema or deployment changes. Exclude series, per-collection switches, similarity detection and manual covers or ordering ([59hu](59hu-manual-collection-cover-and-order.md)).
+
+## Plan
+
+## Log
