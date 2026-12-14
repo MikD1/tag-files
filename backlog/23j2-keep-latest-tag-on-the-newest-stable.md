@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-11-24
 ---
@@ -11,11 +11,13 @@ Every stable publication moves the minor and `latest` image tags, even when it i
 
 ## Decisions
 
-<!-- After brainstorming: 3–7 bullets, what was chosen and why. Plain language, no code. -->
+- Support one release line. Ship all fixes from `main` in the next stable version.
+- Publish stable versions in increasing order and finish each publication before starting the next.
+- Retry a failed stable publication only while it is the newest one. Revisit automated version checks if older lines ever need maintenance.
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+Recorded the single supported release line in the [release guide](../docs/operations/README.md#releases) and agent instructions. Maintainers control release order. Publishing scripts and CI are unchanged, so only `:stable` has an automatic downgrade check.
 
 ---
 
@@ -25,17 +27,15 @@ Every stable publication moves the minor and `latest` image tags, even when it i
 
 ## Spec
 
-Found while validating the docs against the code during af-setup (2026-11-24).
-
-- `scripts/release-images:38-42` and `.github/workflows/publish.yml`.
-- Acceptance: `latest` moves only when the version is newer than every published stable version; `X.Y` moves only for the newest patch of that line. Test in `scripts/test_release_images.py`.
-- Also check that GitHub's "latest release" (which supplies the stable installer) stays on the newest version.
-- Docs: `docs/operations/README.md#releases`.
+Document the single supported release line and the publication order in the release guide. Explain why rerunning an older release can change image tags or the installer selected by GitHub. Keep the existing publication workflow and the version check for `:stable`.
 
 ## Plan
 
-<!-- Checkboxes, ticked as work progresses. `bk` shows progress from this list. -->
+- [x] Check how the publisher selects image tags and the latest GitHub release.
+- [x] Record the release policy for maintainers and agents.
+- [x] Verify the guidance against the workflow and release tests.
 
 ## Log
 
-<!-- Decisions made during the work: what — why — cost if wrong. -->
+- The project has no maintenance branches. Publication order also matters for two releases from the same branch because verification can finish out of order.
+- Review confirmed that image archives are tied to the workflow attempt. Retry all jobs for the newest stable release so verification and publication share that attempt.

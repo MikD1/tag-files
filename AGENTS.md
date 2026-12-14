@@ -91,6 +91,9 @@ Rules:
 
 - Artifacts language: English
 - Main branch: main
+- Releases: prepare each new stable version from `main` in increasing version
+  order. Ship fixes in the next release. Older release lines are unsupported.
+  Follow the [release guide](docs/operations/README.md#releases) for retries.
 - Test command: `scripts/check`; frontend only: `scripts/check-web`; browser suite:
   `npm --prefix web run test:browser`; focused media/storage/container checks are
   listed in `docs/operations/development.md`.

@@ -140,13 +140,24 @@ checkout or Docker's data root.
 
 ### Releases
 
-Push a version tag to run native verification on amd64 and arm64, publish the
-tested images and create a GitHub release. Prepare `v0.21.0` on the desired
-commit and push the branch and tag together:
+Tag Files supports one release line. Ship fixes from `main` in the next stable
+version. For example, after `v0.36.0`, a patch goes into `v0.36.1` even if the
+bug first appeared in `v0.35.0`. Older release lines receive no patches.
+
+Publish stable releases one at a time in increasing version order. Wait for
+`Publish` to finish before pushing the next stable tag. Publishing an older
+tag can move Docker's `latest` backwards or make GitHub serve an older installer.
+
+Retry a failed stable release only while its tag is the newest stable tag.
+Rerun all jobs in `Publish` so both image archives are built and verified
+in the same attempt that publishes them.
+
+Set `version` to the next tag in `vX.Y.Z` format. Tag `main` and push the branch
+and tag together to run native checks on amd64 and arm64 and publish the release.
 
 ```sh
-git tag -a v0.21.0 -m "Tag Files v0.21.0"
-git push --atomic origin main v0.21.0
+git tag -a "$version" -m "Tag Files $version" main
+git push --atomic origin main "$version"
 ```
 
 `Build` runs the native checks for pull requests and ordinary pushes to `main`.
@@ -155,16 +166,15 @@ For a tagged commit, `Build` skips its copy and links to the active or successfu
 runs the checks. Push the branch and tag together as above to avoid starting a
 development build before the tag exists.
 
-The `Publish` workflow promotes both tested images to
-`ghcr.io/mikd1/tag-files-app:0.21.0` and `ghcr.io/mikd1/tag-files-storage:0.21.0`.
-Every stable publication also moves the `0.21` and `latest` tags, even for an
-older patch line. The separate `:stable` tag on both images advances only to
-the same or a higher stable release. Publication of this pair is serialized
-across releases. The workflow attaches `setup.sh`, `compose.yml` and `SHA256SUMS`
-to the stable release. The Compose file names the two public stable images.
+For each stable release, `Publish` tags both tested images
+(`ghcr.io/mikd1/tag-files-app` and `ghcr.io/mikd1/tag-files-storage`) with
+`X.Y.Z`, `X.Y` and `latest`. Publication jobs run one at a time. Only the
+`:stable` tag has an automatic check against downgrades. The workflow attaches
+`setup.sh`, `compose.yml` and `SHA256SUMS` to the stable release. The Compose
+file uses `:stable` for both images.
 
 Publishing a release on GitHub's Releases page also runs the workflow.
-Prerelease tags such as `v0.21.0-rc.1` publish only version-specific images and a
+Prerelease tags such as `v0.36.0-rc.1` publish only version-specific images and a
 prerelease without installer assets.
 
 For the first publication, set both GHCR packages to **Public** so images
@@ -173,7 +183,7 @@ can be pulled anonymously. The publish job uses `GITHUB_TOKEN` with
 (`--repository` defaults to `$GITHUB_REPOSITORY`; the directory must not exist):
 
 ```sh
-scripts/release-images installer-assets --version v0.21.0 \
+scripts/release-images installer-assets --version "$version" \
   --repository MikD1/tag-files --directory /path/to/new/release-assets
 ```
 
