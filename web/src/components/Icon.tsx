@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowUpDown, Bookmark, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Copy,
+  ArrowLeft, ArrowUpDown, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Copy,
   Ellipsis, Eye, Folder, Grid2X2, History, Image, LayoutGrid, List, Maximize, Menu, Minimize,
   Minus, Pencil, Play, Plus, RefreshCw, RotateCw, Search, Shuffle, SlidersHorizontal,
   Star, Tag, Upload, Video, X,
@@ -11,6 +11,7 @@ const icons = {
   bookmark: Bookmark,
   check: Check,
   chevron: ChevronRight,
+  'chevron-down': ChevronDown,
   'chevrons-up-down': ChevronsUpDown,
   clock: Clock,
   close: X,

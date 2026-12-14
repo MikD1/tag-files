@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UploadProgress, PreparationProgress } from './UploadProgress';
 import { ApiError } from '../api/client';
-import type { UploadSession } from './types';
+import type { ImportReceipt, UploadSession } from './types';
 import { UploadsPage } from './UploadsPage';
 import { UploadCoordinator, type UploadAPI } from './coordinator';
 
@@ -15,7 +15,7 @@ const sample: UploadSession = {
   size: 2_000_000, generation: 1, partSize: 8_388_608, partCount: 1, parts: [], state: 'processing',
 };
 
-function renderPage(sessions: UploadSession[] = []) {
+function renderPage(sessions: UploadSession[] = [], imports: ImportReceipt[] = []) {
   const requests: unknown[] = [];
   const api: UploadAPI = {
     list: async () => [{ id: sample.batchId, sessions }],
@@ -30,11 +30,32 @@ function renderPage(sessions: UploadSession[] = []) {
     operation: async () => { throw new Error('not expected'); },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(['collections'], [{ id: 7, name: 'Trips', version: 1, itemCount: 0 }]);
-  const coordinator = new UploadCoordinator({ api, storage: { getItem: () => null, setItem: () => undefined }, hash: async () => ({ hex: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', base64: 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=' }), sendPart: async () => { throw new Error('not expected'); }, pollInterval: 60000 });
+  client.setQueryData(['collections'], [{ id: 7, name: 'Trips', parentId: null, version: 1, itemCount: 0 }]);
+  let saved = imports.length ? JSON.stringify({ version: 1, identities: [], commands: [], maxParallelTransfers: 1, imports }) : null;
+  const coordinator = new UploadCoordinator({ api, storage: { getItem: () => saved, setItem: (_key, value) => { saved = value; } }, hash: async () => ({ hex: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', base64: 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=' }), sendPart: async () => { throw new Error('not expected'); }, pollInterval: 60000 });
   render(<MantineProvider env="test" theme={{ components: { Popover: { defaultProps: { hideDetached: false } } } }}><QueryClientProvider client={client}><UploadsPage coordinator={coordinator}/></QueryClientProvider></MantineProvider>);
   return { requests, coordinator, api };
 }
+
+function folderFile(path: string) {
+  const file = new File(['abc'], path.split('/').at(-1)!);
+  Object.defineProperty(file, 'webkitRelativePath', { value: path });
+  return file;
+}
+
+function enableDirectoryPicker() {
+  // jsdom has neither of the directory picker properties.
+  for (const [prototype, key] of [[HTMLInputElement.prototype, 'webkitdirectory'], [File.prototype, 'webkitRelativePath']] as const) {
+    if (key in prototype) continue;
+    Object.defineProperty(prototype, key, { configurable: true, value: '' });
+    onTestFinished(() => { Reflect.deleteProperty(prototype, key); });
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('Uploads page', () => {
   it('shows only the current queue and an accessible Add media control', async () => {
@@ -43,6 +64,137 @@ describe('Uploads page', () => {
     expect(screen.getByRole('button', { name: 'Add media' })).toBeVisible();
     expect(await screen.findByText('Queue is empty')).toBeVisible();
     expect(screen.queryByText(/history|demo/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps both file actions available if the browser lacks a directory picker', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const open = vi.spyOn(screen.getByTestId('upload-input'), 'click');
+    await user.click(screen.getByRole('button', { name: 'Add media' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'More upload options' }));
+    expect(await screen.findByRole('menuitem', { name: 'Choose folder' })).toBeDisabled();
+    await user.click(screen.getByRole('menuitem', { name: 'Choose files' }));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the separate directory input with the keyboard', async () => {
+    enableDirectoryPicker();
+    renderPage();
+    const user = userEvent.setup();
+    const input = screen.getByTestId('upload-folder-input');
+    const open = vi.spyOn(input, 'click');
+    expect(input).toHaveAttribute('webkitdirectory');
+    expect(input).not.toHaveAttribute('accept');
+    screen.getByRole('button', { name: 'More upload options' }).focus();
+    await user.keyboard('{Enter}');
+    const first = await screen.findByRole('menuitem', { name: 'Choose files' });
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Choose folder' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('refreshes sibling warnings, previews the eligible tree and does nothing until confirmation', async () => {
+    enableDirectoryPicker();
+    const { coordinator, requests } = renderPage();
+    const addFolder = vi.spyOn(coordinator, 'addFolder').mockResolvedValue(undefined);
+    vi.stubGlobal('fetch', async () => Response.json([
+      { id: 1, name: 'abc', parentId: null, version: 1, itemCount: 0 },
+      { id: 7, name: 'Trips', parentId: null, version: 1, itemCount: 0 },
+      { id: 8, name: 'Summer', parentId: 7, version: 1, itemCount: 0 },
+      { id: 9, name: 'abc', parentId: 8, version: 1, itemCount: 0 },
+      { id: 10, name: 'ABC', parentId: 7, version: 1, itemCount: 0 },
+    ]));
+    const user = userEvent.setup();
+    const input = screen.getByTestId('upload-folder-input');
+    const files = ['abc/img.jpg', 'abc/xyz/img.jpg', 'abc/notes/readme.txt'].map(folderFile);
+    await user.upload(input, files);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Upload folder' }));
+    expect(dialog.getByText('2 files · 2 collections · 1 skipped')).toBeVisible();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/a separate tree/);
+    const parent = dialog.getByRole('combobox', { name: 'Parent collection' });
+    expect(parent).toHaveValue('Top level');
+    await user.clear(parent);
+    await user.click(await screen.findByRole('option', { name: 'Trips' }));
+    expect(dialog.queryByRole('alert')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(addFolder).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+
+    await user.upload(input, files);
+    const picker = await screen.findByRole('combobox', { name: 'Parent collection' });
+    expect(picker).toHaveValue('Top level');
+    await user.clear(picker);
+    await user.click(await screen.findByRole('option', { name: 'Trips › Summer' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/a separate tree/);
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(addFolder).toHaveBeenCalledWith({
+      root: 'abc', folders: [{ name: 'abc', parent: null }, { name: 'xyz', parent: 0 }],
+      files: [{ file: files[0], folder: 0 }, { file: files[1], folder: 1 }], skipped: 1,
+    }, 8);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['abc/../img.jpg', /unsafe/],
+    ['abc/notes.txt', /No supported photos or videos/],
+  ] as const)('explains why %s cannot be submitted', async (path, message) => {
+    const { coordinator } = renderPage();
+    const addFolder = vi.spyOn(coordinator, 'addFolder');
+    const user = userEvent.setup();
+    await user.upload(screen.getByTestId('upload-folder-input'), folderFile(path));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const upload = screen.getByRole('button', { name: 'Upload' });
+    expect(upload).toBeDisabled();
+    await user.click(upload);
+    expect(addFolder).not.toHaveBeenCalled();
+  });
+
+  it('shows the failed import step with partial progress and lets the user retry or stop', async () => {
+    const { api, requests } = renderPage();
+    vi.stubGlobal('fetch', async () => Response.json([]));
+    api.createCollection = vi.fn().mockRejectedValue(Object.assign(new Error('Invalid collection'), { status: 422 }));
+    api.operation = vi.fn().mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    const user = userEvent.setup();
+    await user.upload(screen.getByTestId('upload-folder-input'), folderFile('abc/xyz/img.jpg'));
+    const confirm = screen.getByRole('button', { name: 'Upload' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    const row = within(await screen.findByTestId('upload-import'));
+    expect(row.getByRole('alert')).toHaveTextContent('Invalid collection');
+    expect(row.getByText(/Creating collection.*abc/)).toBeVisible();
+    expect(row.getByText('0 of 2 collections created')).toBeVisible();
+    expect(screen.getByTestId('upload-errors')).toHaveTextContent('1');
+    await user.click(row.getByRole('button', { name: 'Retry import' }));
+    await waitFor(() => expect(api.createCollection).toHaveBeenCalledTimes(2));
+    await user.click(row.getByRole('button', { name: 'Cancel import' }));
+    expect(await screen.findByText('Queue is empty')).toBeVisible();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('lets the user reselect files for just the unfinished part of a large import', async () => {
+    const { requests } = renderPage([], [{
+      id: sample.batchId, parentId: null, folders: [], submittedFiles: 500,
+      batches: [{ folder: null, files: [{
+        clientFileId: sample.clientFileId, filename: 'remaining.jpg', size: 3,
+        fingerprint: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      }] }],
+    }]);
+    const user = userEvent.setup();
+    expect(await screen.findByText('500 of 501 files submitted')).toBeVisible();
+    expect(screen.getByTestId('upload-total')).toHaveTextContent('1');
+    const button = screen.getByRole('button', { name: 'Choose original files' });
+    const original = screen.getByLabelText('Choose original files');
+    const picker = vi.spyOn(original, 'click');
+    await user.click(button);
+    expect(picker).toHaveBeenCalledOnce();
+    await user.upload(original, new File(['abc'], 'remaining.jpg', { type: 'image/jpeg' }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toMatchObject({ files: [{ filename: 'remaining.jpg', clientFileId: sample.clientFileId }] });
+    expect(screen.queryByTestId('upload-import')).toBeNull();
   });
 
   it('allows collection assignment before creating sessions; cancelling the chooser creates nothing', async () => {
