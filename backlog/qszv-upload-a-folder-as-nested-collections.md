@@ -63,4 +63,13 @@ flowchart LR
 
 ## Plan
 
+- [ ] Validate relative folder selections and preview the eligible tree in the existing dialog.
+- [ ] Persist confirmed imports, create parents first and submit per-destination batches of up to 500.
+- [ ] Support retry, cancellation and reload with immutable commands and verified local files.
+- [ ] Cover ordinary uploads, conflicts, skipped files, replays, batch boundaries and keyboard access.
+- [ ] Update the guides, run web and browser checks, review and resolve findings.
+
 ## Log
+
+- Start from gxug (97e89f5). The import uses its directory, parent field and
+  normal creation commands. It has no dependency on grouped browsing.
