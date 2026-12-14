@@ -66,7 +66,7 @@ func (s *Store) sealClaims() { s.startup.Lock(); s.startupSealed = true; s.start
 
 func Open(ctx context.Context, directory string) (_ *Store, err error) {
 	if _, markerErr := os.Lstat(filepath.Join(directory, ".cold-restore-incomplete")); !errors.Is(markerErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("incomplete external cold restore; restore into new empty volumes before starting the application")
+		return nil, fmt.Errorf("metadata directory marked incomplete, refusing to start")
 	}
 	if err = os.MkdirAll(directory, 0700); err != nil {
 		return nil, err

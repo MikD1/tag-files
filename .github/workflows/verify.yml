@@ -38,7 +38,6 @@ jobs:
           cache-dependency-path: |
             app/go.sum
             tools/codegen/go.sum
-            tools/backup/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 26.13.0
@@ -52,7 +51,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg=7:8.0.1-3ubuntu2
           cd web
           npx playwright install --with-deps chromium webkit
-      - name: Generated contracts, Go race suites, cold backups and web
+      - name: Generated contracts, Go race suites, deployment scripts and web
         run: scripts/check
       - name: Pinned FFmpeg media/process/scratch image
         run: scripts/check-media-image
@@ -66,11 +65,9 @@ jobs:
         env:
           TAG_FILES_SKIP_IMAGE_BUILD: '1'
         run: scripts/check-app-image
-      - name: Complete external cold backup and fresh-volume recovery
-        run: tools/backup/check-drill
-      - name: Versioned install/update with required cold backup
+      - name: Versioned installation and update
         run: TAG_FILES_DEPLOYMENT_INTEGRATION=1 python3 -m unittest discover -s scripts -p test_install_update.py -v
-      - name: Docker-only setup with host data, container recreation and native restore
+      - name: Docker-only setup, container recreation and Compose updates
         run: TAG_FILES_DEPLOYMENT_INTEGRATION=1 python3 -m unittest discover -s scripts -p test_host_data.py -v
       - name: Seal identities only after every verification gate passes
         run: scripts/release-images seal --version "$TAG_FILES_VERSION" --arch "$TARGET_ARCH" --directory "$RUNNER_TEMP/verified-images"

@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: dropped  # todo | done | dropped
 priority: p3  # p1 (high) | p2 | p3 (low)
 created: 2026-12-04
 ---
@@ -15,7 +15,7 @@ The optional cold backup can fail when another project removes a temporary conta
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The previous tool was removed in [93rm](93rm-remove-cold-backup-and-restore-tooling.md). Future work belongs to [if7d](if7d-design-and-implement-library-backup-and.md).
 
 ---
 

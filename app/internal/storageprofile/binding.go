@@ -9,7 +9,7 @@ import (
 )
 
 var ErrStorageBindingMismatch = errors.New("storage volume belongs to a different library or identity")
-var ErrStorageVolumeChanged = errors.New("storage marker belongs to a different physical volume root; use the external cold restore workflow")
+var ErrStorageVolumeChanged = errors.New("storage marker belongs to a different physical volume root")
 
 func (p *Installation) Snapshot() (StorageState, error) {
 	p.mu.Lock()

@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Retained files corroborate a marker on a remounted desktop share. This check
-// also runs in the read-only backup container and never creates missing state.
+// Check the marker against the retained files on a remounted desktop share
+// without recreating missing state.
 func verifySharedStorage(root string, state StorageState) error {
 	for _, name := range []string{"master", "filerldb2", "config", proofDirectory} {
 		info, err := os.Lstat(filepath.Join(root, name))

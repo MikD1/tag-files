@@ -1,6 +1,6 @@
 // Systems, containers, components and their relationships.
 model {
-  owner = person 'Library owner' 'Uploads, tags and browses photos and videos in a browser on the same machine; installs, updates and backs up the library'
+  owner = person 'Library owner' 'Installs and updates the library and uses a local browser to upload, tag and browse photos and videos'
 
   github = external 'GitHub' 'Release downloads and GHCR images, including the stable app and storage update channel'
 
@@ -74,30 +74,18 @@ model {
       technology 'Host directory data/media/'
     }
 
-    installer = container 'Deployment tools' 'The installer sets up Compose updates from the stable channel. The optional pinned updater takes a verified cold backup.' {
+    installer = container 'Deployment tools' 'The installer sets up Compose updates from the stable channel. The optional pinned updater selects exact image IDs.' {
       technology 'POSIX sh, Python, Docker Compose'
-    }
-
-    backupTool = container 'Cold backup tool' 'Backs up, verifies and restores the stopped metadata/storage pair with deployment configuration' {
-      technology 'Go, Python host script'
     }
   }
 
   // People and tools
   owner -> tagFiles.spa 'browses, tags and uploads'
   owner -> tagFiles.installer 'installs and updates'
-  owner -> tagFiles.backupTool 'backs up and restores'
   owner -> github 'downloads the installer and Compose file'
 
   tagFiles.installer -> github 'pulls app and storage images' {
     technology 'Docker Compose, GHCR'
-  }
-  tagFiles.installer -> tagFiles.backupTool 'runs before a pinned update'
-  tagFiles.backupTool -> tagFiles.db 'archives and restores' {
-    technology 'files, SQLite snapshot'
-  }
-  tagFiles.backupTool -> tagFiles.media 'archives and restores' {
-    technology 'files'
   }
 
   // Browser to application

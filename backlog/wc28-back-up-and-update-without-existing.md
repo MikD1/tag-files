@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: dropped  # todo | done | dropped
 priority: p3  # p1 (high) | p2 | p3 (low)
 created: 2026-11-24
 ---
@@ -15,7 +15,7 @@ created: 2026-11-24
 
 ## Outcome
 
-<!-- When finished: what changed, decisions the agent made on its own, follow-up tasks. -->
+The pinned updater now works after `docker compose down`. The remaining design belongs to [if7d](if7d-design-and-implement-library-backup-and.md).
 
 ---
 

@@ -9,13 +9,3 @@ type volumeLocation struct {
 }
 
 func newVolumeID() string { return digest([]byte(domain.NewUUID())) }
-
-// NewVolumeBinding gives a freshly created or cold-restored library its own
-// incarnation, even if an earlier library occupied the same deployment path.
-func NewVolumeBinding(root string) (volumeID, rootBinding string, err error) {
-	location, err := observeVolume(root)
-	if err != nil {
-		return "", "", err
-	}
-	return newVolumeID(), location.binding, nil
-}

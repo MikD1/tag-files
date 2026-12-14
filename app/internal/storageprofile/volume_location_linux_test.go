@@ -17,8 +17,8 @@ func TestSharedVolumeBindingFollowsTheBackingDirectory(t *testing.T) {
 		return got
 	}
 	original := location(first, "23", "/data", "boot1")
-	backup := location(second, "81", "/offline copy/Library Files/data/media", "boot2")
-	if !original.shared || !backup.shared || original.binding != backup.binding || original.physical == backup.physical {
+	remounted := location(second, "81", "/offline copy/Library Files/data/media", "boot2")
+	if !original.shared || !remounted.shared || original.binding != remounted.binding || original.physical == remounted.physical {
 		t.Fatal("same backing directory through another mount lost its binding")
 	}
 	otherDir := location(second, "81", "/offline copy/Library Files/other", "boot2")

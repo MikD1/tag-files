@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import tarfile
 import tempfile
 import time
 import unittest
@@ -54,8 +53,6 @@ class HostDataIntegration(unittest.TestCase):
         for role, ref in images.items():
             expected['services'][role]['image'] = ref
         self.assertEqual(json.loads(run(['docker', 'compose', 'config', '--format', 'json'], deployment)), expected)
-        settings = {path: hashlib.sha256((deployment / path).read_bytes()).digest()
-                    for path in ('.env', 'secrets/s3_access_key', 'secrets/s3_secret_key')}
         self.assertEqual(set(run(['docker', 'compose', 'config', '--images'], deployment).splitlines()), set(images.values()))
         run(['docker', 'compose', 'stop'], deployment)
         run(['docker', 'compose', 'pull'], deployment)
@@ -63,14 +60,17 @@ class HostDataIntegration(unittest.TestCase):
         for role in images:
             cid = run(['docker', 'compose', 'ps', '-q', role], deployment).strip()
             self.assertEqual(run(['docker', 'inspect', '-f', '{{index .Config.Labels "' + label + '"}}', cid]).strip(), 'next')
-        for path, digest in settings.items():
-            self.assertEqual(hashlib.sha256((deployment / path).read_bytes()).digest(), digest, path)
 
-    def test_installer_recreate_backup_update_and_restore_preserve_host_library(self):
+    def test_pinned_update_preserves_host_library(self):
+        self.check_host_library(pinned=True)
+
+    def test_compose_pull_preserves_host_library(self):
+        self.check_host_library(pinned=False)
+
+    def check_host_library(self, *, pinned):
         app = os.environ.get('TAG_FILES_APP_IMAGE', 'tag-files-app:local')
         storage = os.environ.get('TAG_FILES_STORAGE_IMAGE', 'tag-files-storage:local-check')
         format2_storage = os.environ.get('TAG_FILES_DESKTOP_V2_IMAGE')
-        tool = os.environ.get('TAG_FILES_BACKUP_IMAGE', 'tag-files-cold-backup:local-drill')
         project = 'tag-files-host-data-' + uuid.uuid4().hex[:10]
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
@@ -105,12 +105,10 @@ class HostDataIntegration(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, 'application never became ready')
                     time.sleep(0.25)
 
-        # TMPDIR can select a host-backed disk for archive capacity checks.
+        # Each update path starts from its own installation, including on desktop file shares.
         with tempfile.TemporaryDirectory(prefix='tag-files-host-data-') as temporary:
             work = Path(temporary)
             deployment = work / 'library with spaces'
-            restored = work / 'restored library'
-            current = deployment
             try:
                 run(['sh', ROOT / 'scripts/setup.sh', '--version', 'v0.1.2', '--skip-pull',
                      '--app-image', app, '--storage-image', format2_storage or storage, '--project', project,
@@ -145,6 +143,7 @@ class HostDataIntegration(unittest.TestCase):
                         break
                     self.assertLess(time.monotonic(), deadline, 'media and poster did not publish')
                     time.sleep(0.25)
+                library_id = request('/api/v1/system/status')['libraryId']
                 before = {route:request(route) for route in ('/api/v1/items','/api/v1/tags','/api/v1/collections')}
                 content_url = items['items'][0]['contentUrl']
                 self.assertEqual(request(content_url, raw=True), fixture)
@@ -161,12 +160,12 @@ class HostDataIntegration(unittest.TestCase):
 
                 media = deployment / 'data/media'
                 marker = media / '.tag-files-storage.json'
+                old_marker = json.loads(marker.read_bytes())
 
-                def change_root_inode(library):
+                def change_root_inode():
                     # Only the disposable root inode changes. Move the original
                     # files back to their original names, including the marker.
-                    run(['docker', 'compose', 'stop'], library)
-                    media = library / 'data/media'
+                    run(['docker', 'compose', 'stop'], deployment)
                     old_root = work / ('previous-media-' + uuid.uuid4().hex)
                     media.rename(old_root)
                     media.mkdir(mode=0o700)
@@ -175,101 +174,52 @@ class HostDataIntegration(unittest.TestCase):
                         entry.rename(media / entry.name)
 
                 if format2_storage:
-                    old_marker = json.loads(marker.read_bytes())
                     self.assertEqual(old_marker['formatVersion'], 2)
-                    change_root_inode(deployment)
+                    change_root_inode()
                     run(['docker', 'compose', 'start', 'storage'], deployment)
                     deadline = time.monotonic() + 30
                     while 'different physical volume root' not in run(['docker', 'compose', 'logs', 'storage'], deployment):
                         self.assertLess(time.monotonic(), deadline, 'format 2 storage did not reject the changed fingerprint')
                         time.sleep(0.25)
 
-                # Unrelated host files must not be traversed as configuration.
-                (deployment / 'unrelated').mkdir()
-                (deployment / 'unrelated/excluded').symlink_to('/not/a/backup/input')
-                run([ROOT / 'scripts/update', '--directory', deployment, '--version', 'v0.1.3',
-                     '--app-image', app, '--storage-image', storage, '--no-pull',
-                     '--backup-tool-image', tool, '--backup-destination', work / 'backups',
-                     '--backup-generation', 'before-update'])
+                settings = ['secrets/s3_access_key', 'secrets/s3_secret_key']
+                if not pinned:
+                    settings.append('.env')
+                digests = {name: hashlib.sha256((deployment / name).read_bytes()).digest() for name in settings}
+                if pinned:
+                    run([ROOT / 'scripts/update', '--directory', deployment, '--version', 'v0.1.3',
+                         '--app-image', app, '--storage-image', storage, '--no-pull'])
+                else:
+                    self.pull_new_pair(deployment, work, run, {'app': app, 'storage': storage})
+                    self.assertIn(':stable', (deployment / 'compose.yml').read_text())
                 ready()
+                for name, digest in digests.items():
+                    self.assertEqual(hashlib.sha256((deployment / name).read_bytes()).digest(), digest, name)
+                self.assertEqual(request('/api/v1/system/status')['libraryId'], library_id)
+                upgraded = marker.read_bytes()
+                state = json.loads(upgraded)
+                self.assertEqual(state['formatVersion'], 3)
+                for field in ('id', 'libraryId', 'volumeId'):
+                    self.assertEqual(state[field], old_marker[field])
                 if format2_storage:
-                    upgraded = marker.read_bytes()
-                    state = json.loads(upgraded)
-                    self.assertEqual(state['formatVersion'], 3)
-                    for field in ('id', 'libraryId', 'volumeId'):
-                        self.assertEqual(state[field], old_marker[field])
                     for _ in range(2):
-                        change_root_inode(deployment)
+                        change_root_inode()
                         run(['docker', 'compose', 'up', '--force-recreate', '-d'], deployment)
                         ready()
                         self.assertEqual(marker.read_bytes(), upgraded)
                         self.assertEqual(request(content_url, raw=True), fixture)
-                archive = work / 'backups/before-update'
-                self.assertTrue((archive / 'complete').is_file())
-                with tarfile.open(archive / 'deployment.tar') as config_archive:
-                    names = config_archive.getnames()
-                    self.assertFalse(any(n.startswith(('data/', 'scratch/', 'unrelated/')) for n in names))
-                for route, expected in before.items():
-                    self.assertEqual(request(route), expected)
-                self.assertEqual(request(content_url, raw=True), fixture)
-                run(['docker', 'compose', 'stop'], deployment)
-                restored.mkdir(mode=0o700)
-                (restored / 'data').mkdir(mode=0o700)
-                for name in ('metadata', 'media'):
-                    (restored / 'data' / name).mkdir(mode=0o700)
-                run([ROOT / 'tools/backup/cold-backup', 'restore', '--image', tool,
-                     '--app-container', project + '-app-1', '--storage-container', project + '-storage-1',
-                     '--metadata-directory', restored / 'data/metadata', '--storage-directory', restored / 'data/media',
-                     '--archive', archive, '--deployment-output', restored])
-                (restored / 'scratch').mkdir(mode=0o700)
-                for directory in (deployment / 'data', restored / 'data'):
-                    for path in directory.rglob('*'):
-                        self.assertEqual(path.stat().st_uid, os.getuid(), str(path))
-                current = restored
-                run(['docker', 'compose', 'up', '-d', '--wait', '--wait-timeout', '180'], restored)
-                for route, expected in before.items():
-                    self.assertEqual(request(route), expected)
-                self.assertEqual(request(content_url, raw=True), fixture)
-                library_id = request('/api/v1/system/status')['libraryId']
-                restored_marker = restored / 'data/media/.tag-files-storage.json'
-                restored_state = json.loads(restored_marker.read_bytes())
-                if format2_storage:
-                    self.assertEqual(restored_state['formatVersion'], 2)
-                    change_root_inode(restored)
-                self.pull_new_pair(restored, work, run, {'app': app, 'storage': storage})
-                ready()
-                self.assertEqual(request('/api/v1/system/status')['libraryId'], library_id)
-                upgraded_state = json.loads(restored_marker.read_bytes())
-                self.assertEqual(upgraded_state['formatVersion'], 3)
-                for field in ('id', 'libraryId', 'volumeId'):
-                    self.assertEqual(upgraded_state[field], restored_state[field])
                 for route, expected in before.items():
                     self.assertEqual(request(route), expected)
                 self.assertEqual(request(content_url, raw=True), fixture)
                 new_tag = request('/api/v1/tags', {'name': 'created-after-update'})
                 self.assertIn(new_tag['resource'], request('/api/v1/tags'))
-                run(['docker', 'compose', 'stop'], restored)
-                run([ROOT / 'tools/backup/cold-backup', 'backup', '--image', tool,
-                     '--app-container', project + '-app-1', '--storage-container', project + '-storage-1',
-                     '--metadata-directory', restored / 'data/metadata', '--storage-directory', restored / 'data/media',
-                     '--deployment', restored, '--destination', work / 'backups', '--generation', 'after-update'])
-                archived_compose = work / 'archived-compose.yml'
-                with tarfile.open(work / 'backups/after-update/deployment.tar') as config_archive:
-                    self.assertNotIn('compose.override.yml', config_archive.getnames())
-                    archived_compose.write_bytes(config_archive.extractfile('compose.yml').read())
-                pinned = json.loads(run(['docker', 'compose', '--project-directory', restored,
-                                         '--env-file', restored / '.env', '-f', archived_compose,
-                                         'config', '--format', 'json']))
-                for role in ('app', 'storage'):
-                    image = run(['docker', 'inspect', '-f', '{{.Image}}', project + '-' + role + '-1']).strip()
-                    exact_id = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', image]).strip()
-                    self.assertEqual(pinned['services'][role]['image'], exact_id)
-                self.assertIn(':stable', (restored / 'compose.yml').read_text())
-                print('Host data: installer, container recreation, full media bytes, update/cold backup, nested restore and registry-backed Compose update passed')
+                run(['docker', 'compose', 'stop'], deployment)
+                for path in (deployment / 'data').rglob('*'):
+                    self.assertEqual(path.stat().st_uid, os.getuid(), str(path))
             finally:
-                if (current / 'compose.yml').is_file():
+                if (deployment / 'compose.yml').is_file():
                     subprocess.run(['docker', 'compose', 'down', '--volumes', '--timeout', '120'],
-                                   cwd=current, env=environment, capture_output=True, timeout=240, check=True)
+                                   cwd=deployment, env=environment, capture_output=True, timeout=240, check=True)
 
 
 if __name__ == '__main__':

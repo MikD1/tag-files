@@ -1,4 +1,4 @@
-"""Versioned host installation/update. No library or native volume is opened here."""
+"""Versioned host installation and updates for a paired library."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -249,30 +248,30 @@ def _install_locked(args, root):
             "origin": "http://127.0.0.1:" + str(args.port), "images": images}
 
 
-def cold_backup(root, args, old):
-    app = compose(root, "ps", "-aq", "app")
-    storage = compose(root, "ps", "-aq", "storage")
-    if not app or not storage or "\n" in app + storage:
-        raise ValueError("update requires one existing stopped app and storage container")
-    rows = json.loads(docker("inspect", app, storage))
-    mounts_by_role = {}
-    for role, container in (("metadata", app), ("storage", storage)):
-        row = next((r for r in rows if r.get("Id") == container), None)
-        mounts = [] if row is None else [m for m in row.get("Mounts", []) if m.get("Destination") == "/data" and m.get("Type") in ("volume", "bind")]
-        if len(mounts) != 1: raise ValueError("cannot establish native data pair")
+def require_library(root, images):
+    # Two empty mounts would make the services initialize a new library.
+    # Inspect the installed sources even when Compose has removed the containers.
+    config = json.loads(compose(root, "config", "--format", "json"))
+    for role, filename in (("app", "library.sqlite"), ("storage", ".tag-files-storage.json")):
+        mounts = [m for m in config["services"][role].get("volumes", []) if m["target"] == "/data"]
+        if len(mounts) != 1 or not mounts[0].get("source"):
+            raise ValueError(f"cannot identify the installed {role} data mount")
         mount = mounts[0]
-        flag = "--" + role + ("-directory" if mount["Type"] == "bind" else "-volume")
-        source = mount.get("Source") if mount["Type"] == "bind" else mount.get("Name")
-        if not source: raise ValueError("cannot establish native data source")
-        mounts_by_role[role] = [flag, source]
-    generation = args.backup_generation or datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-before-" + args.version
-    cmd = [str(REPO / "tools/backup/cold-backup"), "backup", "--image", args.backup_tool_image,
-           "--app-container", app, "--storage-container", storage, *mounts_by_role["metadata"],
-           *mounts_by_role["storage"], "--deployment", str(root), "--destination", args.backup_destination,
-           "--generation", generation]
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if result.returncode: raise ValueError("cold backup failed; services remain stopped: " + result.stderr.strip())
-    return json.loads(result.stdout)
+        source = mount["source"]
+        if mount["type"] == "bind":
+            info = (Path(source) / filename).lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size == 0:
+                raise ValueError(f"expected a nonempty regular file at {source}/{filename}")
+        elif mount["type"] == "volume":
+            name = config["volumes"][source]["name"]
+            docker("volume", "inspect", name)
+            docker("run", "--rm", "--network", "none", "--read-only",
+                   "--mount", f"type=volume,source={name},target=/data,readonly,volume-nocopy",
+                   "--entrypoint", "/bin/sh", images[role]["Id"], "-ec",
+                   'test -f "$1" && test -s "$1" && test ! -L "$1" || { echo "Missing or invalid $1" >&2; exit 1; }',
+                   "sh", "/data/" + filename)
+        else:
+            raise ValueError(f"unsupported {role} data mount")
 
 
 def update(args):
@@ -306,11 +305,10 @@ def _update_locked(args, root):
         for p in (root / "updates").glob("*/operation.json"):
             if json.loads(read_regular(p)).get("state") != "complete":
                 raise ValueError("an incomplete earlier update requires diagnosis before another update")
-    # Pull/inspect every new immutable image and the external tool before stopping
-    # current services. A network/tag failure leaves current services untouched.
+    # Resolve both images before stopping services so a failed pull leaves them running.
     images = {"app": image(args.app_image, args.no_pull), "storage": image(args.storage_image, args.no_pull)}
-    backup_image = image(args.backup_tool_image, True)
-    native_images({**images, "backup tool": backup_image})
+    native_images(images)
+    require_library(root, images)
     env = load_env(root / ".env")
     op = root / "updates" / (datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + str(uuid.uuid4()))
     (root / "updates").mkdir(mode=0o700, exist_ok=True)
@@ -333,9 +331,7 @@ def _update_locked(args, root):
         record["phase"] = "stopping-services"
         save_json(op / "operation.json", record)
         stop_services(root)
-        record["phase"] = "cold-backup"
-        save_json(op / "operation.json", record)
-        record["backup"] = cold_backup(root, args, old)
+        record["phase"] = "updating-configuration"
         save_json(op / "operation.json", record)
         atomic_write(root / ".env", read_regular(next_env))
         config_changed = True
@@ -360,7 +356,7 @@ def _update_locked(args, root):
         # or rewrite .env as an implicit schema downgrade after a failed startup.
         raise
     return {"directory": str(root), "version": args.version, "state": "running", "receipt": str(op / "operation.json"),
-            "backup": record["backup"], "images": images}
+            "images": images}
 
 
 def main(command):
@@ -374,10 +370,6 @@ def main(command):
         p.add_argument("--project", default="tag-files")
         p.add_argument("--port", type=int, default=4200)
         p.add_argument("--start", action="store_true", help="start the new empty installation after preparation")
-    else:
-        p.add_argument("--backup-destination", required=True, help="external cold archive destination")
-        p.add_argument("--backup-tool-image", required=True, help="preloaded separate cold-backup tool image")
-        p.add_argument("--backup-generation")
     args = p.parse_args()
     try:
         result = install(args) if command == "install" else update(args)

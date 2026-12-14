@@ -112,7 +112,7 @@ func TestLibraryBindingSurvivesLostStorageReplyAndFailedSQLiteCommit(t *testing.
 	}
 }
 
-func TestLibraryBindingRefusesForeignVolumesLibrariesAndPartialRestore(t *testing.T) {
+func TestLibraryBindingRefusesForeignVolumesLibrariesAndStaleMarkers(t *testing.T) {
 	db := library(t)
 	r := remote(t)
 	unbound, _ := r.installation.Snapshot()
@@ -136,8 +136,7 @@ func TestLibraryBindingRefusesForeignVolumesLibrariesAndPartialRestore(t *testin
 	if foreignMeta.StorageID.Valid {
 		t.Fatal("foreign library was bound")
 	}
-	// Restore an older unbound marker with the same storage ID, while keeping
-	// the newer paired SQLite: this mixed generation must not be silently fixed.
+	// A stale, unbound marker cannot override an existing SQLite pairing.
 	r.installation.Close()
 	data, err := json.Marshal(unbound)
 	if err != nil {
@@ -154,11 +153,47 @@ func TestLibraryBindingRefusesForeignVolumesLibrariesAndPartialRestore(t *testin
 	r.installation = p
 	r.epoch = domain.NewUUID()
 	if _, err := Ensure(ctx, db, r); !errors.Is(err, storageprotocol.ErrBindingMismatch) {
-		t.Fatalf("mixed restore was rebound: %v", err)
+		t.Fatalf("stale marker was rebound: %v", err)
 	}
 	state, _ := p.Snapshot()
 	meta, _ := dbgen.New(db.Reader()).GetLibraryMeta(ctx)
 	if state.LibraryID != "" || meta.StorageID.String != pair.StorageID {
-		t.Fatal("refusal changed the restored pair")
+		t.Fatal("refusal changed the mismatched pair")
+	}
+}
+
+func TestIncompleteLibraryMarkerPreventsStartupWrites(t *testing.T) {
+	const marker = ".cold-restore-incomplete"
+	for _, kind := range []string{"file", "directory", "symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, marker)
+			var err error
+			switch kind {
+			case "file":
+				err = os.WriteFile(path, []byte("incomplete"), 0600)
+			case "directory":
+				err = os.Mkdir(path, 0700)
+			case "symlink":
+				err = os.Symlink("absent-target", path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if db, err := store.Open(ctx, root); err == nil {
+				db.Close()
+				t.Fatal("metadata writer opened an incomplete directory")
+			}
+			credentials := aws.Credentials{AccessKeyID: "test-app-private-access-key", SecretAccessKey: "test-app-private-secret-key"}
+			if storage, err := storageprofile.Prepare(root, credentials, os.Getuid(), os.Getgid()); err == nil {
+				storage.Close()
+				t.Fatal("storage writer opened an incomplete directory")
+			}
+			entries, err := os.ReadDir(root)
+			if err != nil || len(entries) != 1 || entries[0].Name() != marker {
+				t.Fatalf("unexpected directory contents after refusal: %v, %v", entries, err)
+			}
+		})
 	}
 }

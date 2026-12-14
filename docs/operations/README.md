@@ -1,6 +1,6 @@
 # Operations
 
-How a library is installed, configured, updated, backed up and released. The
+How to install, configure, update and release Tag Files. The
 deployment diagram is in [../architecture/c4/README.md](../architecture/c4/README.md).
 Building from source and running checks: [development](development.md).
 
@@ -66,12 +66,12 @@ docker compose logs --tail 100 app storage
 ```
 
 For everyday start and stop, run `docker compose stop` or `docker compose up -d`
-there. Compose starts storage first and
-waits for its health check. Using `stop` keeps the containers available for backup.
+there. Compose waits for storage to pass its health check before starting the app.
 
 On Docker Desktop, keep the deployment at its original path on the same file
 share. `docker compose up -d` reuses the saved library and volume IDs after a VM
-restart. For a move to a new directory or disk, use the cold restore procedure.
+restart. If storage reports a different physical volume root, check that
+Compose still mounts the original `data/media` directory.
 
 ### Updates
 
@@ -94,62 +94,41 @@ docker compose stop && docker compose pull && docker compose up -d
 ```
 
 Docker fetches the two images anonymously and starts them on the existing
-mounts. The update needs only Docker with Compose. The owner chooses when to
-make a [cold backup](#backups-and-restore). On Docker Desktop, the updated
-storage also recognizes the existing library at its original shared path and
+mounts. The update needs only Docker with Compose. On Docker Desktop, storage
+recognizes the existing library at its original shared path and
 upgrades a stale format 2 marker in place after checking the native files.
 
 If the pull fails, retry the command. To resume the previous containers before
 running `up`, use `docker compose start`. If startup reports different app and
 storage release versions, retry `docker compose pull && docker compose up -d`
-once publication finishes. After a successful update, restoring an earlier
-database or storage format requires its matching pre-update backup.
+once publication finishes. Startup can upgrade the database or storage format
+in place. Older images may no longer be able to open the library.
 
-#### Pinned installations with a verified pre-update backup
+#### Pinned installations
 
-`scripts/update` needs a source checkout, Python 3, the target app and storage
-images, and a backup tool that supports the installed SQLite schema and storage
-format. It operates on deployments whose Compose file selects the exact image IDs from `.env`. Build the
-backup tool before starting this update and set `deployment` to the installed directory.
-
-For a routine pinned update, set `BACKUP_TAG` to the installed release tag.
-If Docker Desktop reports `storage marker belongs to a different physical volume root`,
-first check that storage still mounts the original `data/media` directory. For
-a paired schema 7 library with a ready format 2 marker (including v0.31.0),
-set `BACKUP_TAG=v0.32.0`. The backup tool at that tag can verify the stopped
-pair on the original file share even after its directory inode changes.
+Use `scripts/update` for installations where `compose.yml` selects the exact
+app and storage image IDs from `.env`. Run it from the target source checkout
+with Python 3 and Docker Compose. Set `deployment` to the installed directory.
 
 ```sh
-installed=../tag-files-backup-source
-git worktree add --detach "$installed" "$BACKUP_TAG"
-docker build -f "$installed/tools/backup/Dockerfile" \
-  -t tag-files-cold-backup:installed "$installed"
-```
-
-Keep both service containers present. If they were removed, run
-`docker compose create` in the deployment directory. From the target checkout,
-start the update with the backup tool you built.
-
-```sh
+deployment="$HOME/tag-files"
 scripts/update --directory "$deployment" --version VERSION \
-  --app-image APP_IMAGE --storage-image STORAGE_IMAGE --no-pull \
-  --backup-tool-image tag-files-cold-backup:installed \
-  --backup-destination "$HOME/tag-files-backups"
+  --app-image APP_IMAGE --storage-image STORAGE_IMAGE --no-pull
 ```
 
-Replace the uppercase values, and keep a checkout of each installed version for
-the next update's backup tool. The version must be strictly newer than the
-installed one. Without `--no-pull`, images must be stable `:X.Y.Z` tags or
-`@sha256:` digests. `--backup-generation` names the backup (default
-`<UTC timestamp>-before-<version>`).
+Replace `VERSION` with a strictly newer stable version and `APP_IMAGE` and
+`STORAGE_IMAGE` with the matching local images. To pull the images, omit
+`--no-pull` and use stable `:X.Y.Z` tags or `@sha256:` digests.
 
-The script validates the images, stops both services, creates and verifies a
-full cold backup, starts storage and runs its profile check, then starts the app.
-It keeps the existing `compose.yml`, mounts and runtime owner; a newer release's
-`compose.yml` is not applied. If startup fails it stops both services and does
-not roll back to the old images. Receipts live in `updates/<timestamp>-<uuid>/`.
+Before stopping the services, the script validates both images and the Compose
+configuration. It requires an existing SQLite database and storage marker in
+the configured data mounts, even after `docker compose down`. It updates the
+image IDs in `.env`, starts storage, runs its profile check and starts the app.
+It keeps the installed `compose.yml`, mounts and runtime owner. If startup
+fails, the updater stops both services without
+rolling back to the old images. Receipts live in `updates/<timestamp>-<uuid>/`.
 An incomplete operation or a failed installation receipt blocks further
-automated updates; inspect the receipt and container logs before recovery.
+automated updates. Inspect the receipt and container logs before retrying.
 Configuration files must still match the hashes in `installation.json`, and
 `.env` may contain only the keys the installer writes; manually customized
 deployments need review before updating.
@@ -236,91 +215,6 @@ binary defaults, which match the Compose mounts. Define application variables in
 Compose and use `.env` only for values referenced there. Keep enough physical
 disk space and inodes on the host filesystem and in Docker.
 
-## Backups and restore
-
-The separate `tools/backup/cold-backup` command archives both stopped services.
-Use Python 3, a host script that supports the installed Compose configuration,
-and a backup image built from source for the installed schema and storage
-format. To identify the running app release, run this in the deployment directory:
-
-```sh
-docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -aq app)"
-```
-
-Run the backup, verify and restore commands from the source checkout that
-supplied the release `compose.yml`, or a later compatible checkout. Its host
-script pins the stopped containers in the archive. An older host script such
-as v0.31.0 would copy `:stable` unchanged. Set `installed_source` to the
-checkout for the app version shown above to build its matching backup image.
-Set `deployment` to the installed directory. Keep both service containers present.
-If you chose a custom Compose project name, substitute the container names from
-`docker compose ps -a` in the commands below.
-
-```sh
-docker build -f "$installed_source/tools/backup/Dockerfile" -t tag-files-cold-backup:local "$installed_source"
-(cd "$deployment" && docker compose stop)
-tools/backup/cold-backup backup --image tag-files-cold-backup:local \
-  --app-container tag-files-app-1 --storage-container tag-files-storage-1 \
-  --metadata-directory "$deployment/data/metadata" \
-  --storage-directory "$deployment/data/media" \
-  --deployment "$deployment" --destination "$HOME/tag-files-backups" \
-  --generation library-001
-
-tools/backup/cold-backup verify --image tag-files-cold-backup:local \
-  --archive "$HOME/tag-files-backups/library-001"
-```
-
-Keep the destination outside the deployment directory and Docker's data root.
-A complete generation contains native metadata and storage archives, deployment
-configuration and secrets, a checked SQLite snapshot, per-file hashes and a
-`complete` marker; `backup` verifies it before publishing. A `.part` directory is
-incomplete. The generation is private. Keep the exact recorded app, storage and
-tool images with it. For installations using the release's `compose.yml`, the
-host script records the stopped containers' exact image IDs in the archived
-`compose.yml`. The installed file continues to select the stable images. For
-a supported custom configuration, the archive can carry its image pins in
-`compose.override.yml` alongside the original Compose file.
-
-Restore into fresh host directories with both services stopped. The output
-directory may contain only the empty data directories created below:
-
-```sh
-restored="$HOME/tag-files-restored"
-mkdir -m 700 "$restored" "$restored/data" \
-  "$restored/data/metadata" "$restored/data/media"
-tools/backup/cold-backup restore --image tag-files-cold-backup:local \
-  --app-container tag-files-app-1 --storage-container tag-files-storage-1 \
-  --metadata-directory "$restored/data/metadata" \
-  --storage-directory "$restored/data/media" \
-  --archive "$HOME/tag-files-backups/library-001" \
-  --deployment-output "$restored"
-mkdir -m 700 "$restored/scratch"
-```
-
-The tool verifies the archive, assigns a new volume identity to the restored
-pair and publishes configuration only after the native restore
-succeeds. A failed restore keeps `.cold-restore-incomplete` markers and a
-`.<output>.restore-*` staging directory for inspection. The recorded images must
-be present locally.
-
-The restored `compose.yml` uses relative paths, so it selects these exact data
-directories. Its `.env` keeps the original project name and port: stop the
-original deployment before starting the restored one. Start storage first and
-check it:
-
-```sh
-(cd "$restored" && docker compose up -d --wait storage && docker compose exec -T storage storage-run check)
-```
-
-Then validate object hashes, metadata and unfinished parts. Exercise application
-recovery and browser workflows on a second restored copy before using the
-verified pair. `tools/backup/check-drill` runs the isolated backup/restore
-integration suite. The restored Compose configuration starts the archived
-image pair. To resume stable updates after validating the restore, use the
-one-time procedure in [Updates](#updates). If the archive provided an
-image-only `compose.override.yml` with two `sha256:` pins, remove that generated
-file when returning the restored deployment to the stable channel.
-
 ## Monitoring and logs
 
 - `docker compose ps` and `docker compose logs --tail 100 app storage` in the deployment.
@@ -357,4 +251,4 @@ excluded.
 
 - Failed setup: see [fresh installation](#fresh-installation).
 - Failed or blocked update: follow [Updates](#updates) for pull and startup
-  retries. Use a verified pre-update backup if a rollback is needed.
+  retries.

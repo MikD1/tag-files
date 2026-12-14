@@ -13,7 +13,6 @@ and [development](docs/operations/development.md) the build and check commands.
   media processing, and background workers.
 - `web/`: React/TypeScript UI, upload coordinator, API client, and browser tests.
 - `api/openapi.yaml`: HTTP contract; generated Go and TypeScript types.
-- `tools/backup/`: cold backup, verification and restore.
 - `tools/codegen/`: pinned Go/TypeScript generators.
 - `compose.yml`: deployment template used by installation and runtime checks.
   The default installer and release asset render its two image lines with public stable tags.
@@ -42,7 +41,6 @@ and [development](docs/operations/development.md) the build and check commands.
   storage credentials stay in the backend.
 - Preserve integer IDs, duplicate/case-sensitive Unicode tag names, and nullable
   integer 100 ns durations. Make data merges and removals explicit.
-- Keep cold backup and restore in the external command-line tool.
 - Treat a deployment's SQLite and storage directories as one paired library. Run
   tests against disposable libraries and scope cleanup to their Docker resources.
 
@@ -50,7 +48,7 @@ and [development](docs/operations/development.md) the build and check commands.
 
 Install pinned dependencies with `npm ci --prefix web` and
 `npm ci --prefix tools/codegen`. Use `scripts/check` for generation, Go vet/tests/
-race tests, tool tests, and frontend checks. `scripts/check-web` runs frontend
+race tests, deployment script tests, and frontend checks. `scripts/check-web` runs frontend
 checks alone; `npm --prefix web run test:browser` runs the disposable API/browser
 suite. Use the focused media/storage/container commands in
 [development](docs/operations/development.md) when those boundaries change.
@@ -71,7 +69,7 @@ The developer steers this project through short docs, not by reading code. Keep 
 - `README.md`: what the product is, how to run it, links.
 - `docs/product/`: detailed product behaviour and business rules (if present).
 - `docs/architecture/`: overview, C4 model (`c4/`, LikeC4), data model, decisions.
-- `docs/operations/`: environments, deploy, configuration and secrets, backups, monitoring.
+- `docs/operations/`: environments, deploy, configuration and secrets, updates, monitoring.
 - `backlog/`: tasks, one Markdown file each (af-backlog skill and its `bk` tool).
 
 Rules:

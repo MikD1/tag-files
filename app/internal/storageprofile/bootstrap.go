@@ -95,7 +95,7 @@ func LoadState(root string) (StorageState, error) {
 	return loadStateForOpen(root, location)
 }
 
-// Check the ready files before starting the backend or reading a cold backup.
+// Check the ready files before starting the backend.
 // A directory at the same shared path can be replaced while stopped. Once
 // paired, its proof journal and native data must already exist.
 func loadStateForOpen(root string, location volumeLocation) (StorageState, error) {
@@ -186,7 +186,7 @@ func Prepare(root string, app aws.Credentials, uid, gid int) (_ *Installation, e
 
 func prepareVolume(root string, app aws.Credentials, uid, gid int, observe func(string) (volumeLocation, error)) (_ *Installation, err error) {
 	if _, markerErr := os.Lstat(filepath.Join(root, ".cold-restore-incomplete")); !errors.Is(markerErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("incomplete external cold restore; restore into new empty volumes before starting storage")
+		return nil, fmt.Errorf("storage directory marked incomplete, refusing to start")
 	}
 	if len(app.AccessKeyID) < 20 || len(app.AccessKeyID) > 256 || len(app.SecretAccessKey) < 20 || len(app.SecretAccessKey) > 256 || app.SessionToken != "" || strings.ContainsAny(app.AccessKeyID+app.SecretAccessKey, "\x00\r\n") {
 		return nil, fmt.Errorf("explicit private static credentials of 20..256 bytes are required")

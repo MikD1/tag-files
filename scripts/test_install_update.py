@@ -18,29 +18,32 @@ spec.loader.exec_module(deployment)
 APP="sha256:"+"1"*64
 STORE="sha256:"+"2"*64
 NEXT="sha256:"+"3"*64
-TOOL="sha256:"+"4"*64
 NEXT2="sha256:"+"5"*64
 
 class Docker:
-    def __init__(self):self.running=False;self.fail_pull=False;self.fail_app=False;self.fail_config=False;self.pulled=[];self.rows=[];self.stopped=[];self.host_arch="aarch64";self.image_architectures={}
+    def __init__(self):self.running=False;self.fail_pull=False;self.fail_app=False;self.fail_config=False;self.pulled=[];self.stopped=[];self.host_arch="aarch64";self.image_architectures={}
     def __call__(self,*args):
         if args[0]=="pull":
             if self.fail_pull:raise ValueError("injected unavailable image")
             self.pulled.append(args[1]);return ""
         if args[:2]==("image","inspect"):
-            image={"app:v1.0.0":APP,"storage:v1.0.0":STORE,"app:v1.1.0":NEXT,"storage:v1.1.0":STORE,"app:v1.2.0":NEXT2,"storage:v1.2.0":STORE,"tool:v1":TOOL}.get(args[-1],args[-1])
+            image={"app:v1.0.0":APP,"storage:v1.0.0":STORE,"app:v1.1.0":NEXT,"storage:v1.1.0":STORE,"app:v1.2.0":NEXT2,"storage:v1.2.0":STORE}.get(args[-1],args[-1])
             return json.dumps([{"Id":image,"RepoDigests":[],"Os":"linux","Architecture":self.image_architectures.get(args[-1],"arm64")}])
         if args[0]=="info":
             if args[-1]=="{{json .}}":return json.dumps({"OSType":"linux","Architecture":self.host_arch})
             return "/var/lib/docker"
         if args[0]=="ps":return "existing" if self.running else ""
         if args[:2]==("volume","ls"):return ""
-        if args[0]=="inspect":return json.dumps(self.rows)
         if args[0]=="compose":
             if "config" in args:
+                if "--format" in args:
+                    root = Path(args[args.index("--project-directory") + 1])
+                    return json.dumps({"services": {
+                        role: {"volumes": [{"type": "bind", "source": str(root / "data" / directory), "target": "/data"}]}
+                        for role, directory in (("app", "metadata"), ("storage", "media"))
+                    }})
                 if self.fail_config:raise ValueError("injected invalid candidate Compose")
                 return ""
-            if "ps" in args:return "app-id" if args[-1]=="app" else "storage-id"
             if "stop" in args:self.running=False;self.stopped.append(args[-1]);return ""
             if "up" in args:
                 if args[-1]=="app" and self.fail_app:raise ValueError("injected incompatible application image")
@@ -52,17 +55,21 @@ class InstallUpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);self.docker=Docker();self.patch=patch.object(deployment,"docker",self.docker,create=True);self.patch.start();self.addCleanup(self.patch.stop)
     def args(self,**kw):
-        base=dict(directory=str(self.root/"deployment"),version="v1.0.0",app_image="app:v1.0.0",storage_image="storage:v1.0.0",no_pull=True,project="fixture",port=4200,start=False,backup_destination=str(self.root/"backups"),backup_tool_image="tool:v1",backup_generation="before-update")
+        base=dict(directory=str(self.root/"deployment"),version="v1.0.0",app_image="app:v1.0.0",storage_image="storage:v1.0.0",no_pull=True,project="fixture",port=4200,start=False)
         base.update(kw);return argparse.Namespace(**base)
-    def prepare(self):
-        args=self.args();deployment.install(args);return Path(args.directory)
-    def backup(self,*args,**kw):
-        target=self.root/"backups"/"before-update";target.mkdir(parents=True);(target/"complete").write_text("fixture\n");return {"generation":"before-update","libraryId":"library","storageId":"storage"}
+    def prepare(self, *, initialized=True):
+        args = self.args()
+        deployment.install(args)
+        root = Path(args.directory)
+        if initialized:
+            (root / "data/metadata/library.sqlite").write_bytes(b"fixture")
+            (root / "data/media/.tag-files-storage.json").write_bytes(b"{}")
+        return root
     def test_install_prepares_private_distinct_secrets_and_exact_images_without_start(self):
-        root=self.prepare();env=(root/".env").read_text();self.assertIn("TAG_FILES_APP_IMAGE="+APP,env);self.assertIn("TAG_FILES_STORAGE_IMAGE="+STORE,env);self.assertFalse(self.docker.running);self.assertEqual(root.stat().st_mode&0o777,0o700);a=(root/"secrets/s3_access_key").read_bytes();s=(root/"secrets/s3_secret_key").read_bytes();self.assertNotEqual(a,s);self.assertGreaterEqual(len(a.strip()),20);self.assertGreaterEqual(len(s.strip()),20);self.assertEqual((root/"secrets/s3_access_key").stat().st_mode&0o777,0o444);self.assertNotIn(a.decode().strip(),(root/"installation.json").read_text())
+        root=self.prepare(initialized=False);env=(root/".env").read_text();self.assertIn("TAG_FILES_APP_IMAGE="+APP,env);self.assertIn("TAG_FILES_STORAGE_IMAGE="+STORE,env);self.assertFalse(self.docker.running);self.assertEqual(root.stat().st_mode&0o777,0o700);a=(root/"secrets/s3_access_key").read_bytes();s=(root/"secrets/s3_secret_key").read_bytes();self.assertNotEqual(a,s);self.assertGreaterEqual(len(a.strip()),20);self.assertGreaterEqual(len(s.strip()),20);self.assertEqual((root/"secrets/s3_access_key").stat().st_mode&0o777,0o444);self.assertNotIn(a.decode().strip(),(root/"installation.json").read_text())
 
     def test_install_creates_private_host_data_and_persists_runtime_owner(self):
-        root = self.prepare()
+        root = self.prepare(initialized=False)
         env = deployment.load_env(root / '.env')
         self.assertEqual(env.get('TAG_FILES_UID'), str(os.getuid()))
         self.assertEqual(env.get('TAG_FILES_GID'), str(os.getgid()))
@@ -74,6 +81,53 @@ class InstallUpdateTests(unittest.TestCase):
                 if name != 'data':
                     self.assertEqual(list((root / name).iterdir()), [])
 
+    def test_update_requires_both_data_mounts_before_stopping_services(self):
+        root = self.prepare(initialized=False)
+        database = root / "data/metadata/library.sqlite"
+        marker = root / "data/media/.tag-files-storage.json"
+        self.docker.running = True
+        args = self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0")
+        for existing in (None, database, marker):
+            with self.subTest(existing=existing):
+                if existing:
+                    existing.write_bytes(b"fixture")
+                with self.assertRaises(FileNotFoundError):
+                    deployment.update(args)
+                if existing:
+                    existing.unlink()
+        database.touch()
+        marker.write_bytes(b"{}")
+        with self.assertRaisesRegex(ValueError, "nonempty regular file"):
+            deployment.update(args)
+        self.assertTrue(self.docker.running)
+        self.assertEqual(self.docker.stopped, [])
+        self.assertFalse((root / "updates").exists())
+        database.write_bytes(b"fixture")
+        self.assertEqual(deployment.update(args)["state"], "running")
+
+    def test_data_check_uses_configured_bind_path_and_existing_named_volume(self):
+        root = self.prepare(initialized=False)
+        metadata = self.root / "other metadata"
+        metadata.mkdir()
+        (metadata / "library.sqlite").write_bytes(b"fixture")
+        config = {
+            "services": {
+                "app": {"volumes": [{"type": "bind", "source": str(metadata), "target": "/data"}]},
+                "storage": {"volumes": [{"type": "volume", "source": "media", "target": "/data"}]},
+            },
+            "volumes": {"media": {"name": "fixture_media"}},
+        }
+        with patch.object(deployment, "compose", return_value=json.dumps(config)), patch.object(deployment, "docker") as docker:
+            docker.side_effect = ValueError("missing volume")
+            with self.assertRaisesRegex(ValueError, "missing volume"):
+                deployment.require_library(root, {"storage": {"Id": STORE}})
+            docker.assert_called_once_with("volume", "inspect", "fixture_media")
+            docker.side_effect = None
+            deployment.require_library(root, {"storage": {"Id": STORE}})
+            probe = docker.call_args.args
+            self.assertIn("type=volume,source=fixture_media,target=/data,readonly,volume-nocopy", probe)
+            self.assertIn("/data/.tag-files-storage.json", probe)
+
     def test_update_retains_installed_mount_configuration_and_runtime_owner(self):
         root = self.prepare()
         original = (root / 'compose.yml').read_bytes() + b'\n# installation-specific mount configuration\n'
@@ -81,25 +135,11 @@ class InstallUpdateTests(unittest.TestCase):
         receipt = json.loads((root / 'installation.json').read_text())
         receipt['files'] = deployment.hashes(root)
         deployment.save_json(root / 'installation.json', receipt)
-        with patch.object(deployment, 'cold_backup', self.backup):
-            deployment.update(self.args(version='v1.1.0', app_image='app:v1.1.0', storage_image='storage:v1.1.0'))
+        deployment.update(self.args(version='v1.1.0', app_image='app:v1.1.0', storage_image='storage:v1.1.0'))
         self.assertEqual((root / 'compose.yml').read_bytes(), original)
         env = deployment.load_env(root / '.env')
         self.assertEqual(env.get('TAG_FILES_UID'), str(os.getuid()))
         self.assertEqual(env.get('TAG_FILES_GID'), str(os.getgid()))
-
-    def test_cold_backup_passes_exact_inspected_bind_directories(self):
-        root = self.prepare()
-        self.docker.rows = [
-            {'Id':'app-id','Mounts':[{'Type':'bind','Source':str(root / 'data/metadata'),'Destination':'/data'}]},
-            {'Id':'storage-id','Mounts':[{'Type':'bind','Source':str(root / 'data/media'),'Destination':'/data'}]},
-        ]
-        with patch.object(deployment.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{"generation":"native-pair"}', '')) as run:
-            self.assertEqual(deployment.cold_backup(root, self.args(), {}), {'generation':'native-pair'})
-        command = run.call_args.args[0]
-        self.assertEqual(command[command.index('--metadata-directory') + 1], str(root / 'data/metadata'))
-        self.assertEqual(command[command.index('--storage-directory') + 1], str(root / 'data/media'))
-        self.assertNotIn('--metadata-volume', command)
 
     def test_env_rejects_incomplete_or_invalid_runtime_identity(self):
         root = self.prepare()
@@ -160,15 +200,13 @@ class InstallUpdateTests(unittest.TestCase):
         root = self.prepare()
         original = {name: (root / name).read_bytes() for name in (".env", "compose.yml", "installation.json")}
         cases = ({"app:v1.1.0": "amd64", "storage:v1.1.0": "amd64"},
-                 {"storage:v1.1.0": "amd64"}, {"tool:v1": "amd64"})
+                 {"storage:v1.1.0": "amd64"}, {"app:v1.1.0": "amd64"})
         for architectures in cases:
             with self.subTest(architectures=architectures):
                 self.docker.image_architectures = architectures
                 self.docker.running = True
-                with patch.object(deployment, "cold_backup") as backup:
-                    with self.assertRaisesRegex(ValueError, "native Docker platform"):
-                        deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
-                    backup.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "native Docker platform"):
+                    deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
                 self.assertTrue(self.docker.running)
                 self.assertEqual(self.docker.stopped, [])
                 self.assertFalse((root / "updates").exists())
@@ -197,22 +235,54 @@ class InstallUpdateTests(unittest.TestCase):
         self.assertTrue(self.docker.running);self.assertEqual(self.docker.stopped,[])
         self.assertEqual(json.loads(next(root.glob("updates/*/operation.json")).read_text())["state"],"failed")
 
-    def test_update_retains_current_config_when_cold_backup_fails(self):
-        root=self.prepare();original=(root/".env").read_bytes();self.docker.running=True
-        with patch.object(deployment,"cold_backup",side_effect=ValueError("injected archive failure"),create=True):
-            with self.assertRaises(ValueError):deployment.update(self.args(version="v1.1.0",app_image="app:v1.1.0",storage_image="storage:v1.1.0"))
-        self.assertEqual((root/".env").read_bytes(),original);self.assertFalse(self.docker.running);self.assertEqual(self.docker.stopped[:2],["app","storage"]);self.assertEqual(json.loads(next(root.glob("updates/*/operation.json")).read_text())["state"],"failed")
-    def test_failed_new_runtime_keeps_evidence_and_never_restarts_old_images(self):
-        root=self.prepare();self.docker.running=True;self.docker.fail_app=True
-        with patch.object(deployment,"cold_backup",self.backup,create=True):
-            with self.assertRaises(ValueError):deployment.update(self.args(version="v1.1.0",app_image="app:v1.1.0",storage_image="storage:v1.1.0"))
-        self.assertIn(NEXT,(root/".env").read_text());self.assertFalse(self.docker.running);receipt=next(root.glob("updates/*/operation.json"));self.assertEqual(json.loads(receipt.read_text())["state"],"failed");self.assertIn(APP,(receipt.parent/"before/.env").read_text());self.assertTrue((self.root/"backups/before-update/complete").exists());self.assertEqual(json.loads((root/"installation.json").read_text())["version"],"v1.0.0")
-    def test_successful_update_keeps_secrets_and_refuses_version_downgrade(self):
-        root=self.prepare();secret=(root/"secrets/s3_secret_key").read_bytes()
-        with patch.object(deployment,"cold_backup",self.backup,create=True):deployment.update(self.args(version="v1.1.0",app_image="app:v1.1.0",storage_image="storage:v1.1.0"))
-        self.assertTrue(self.docker.running);self.assertEqual((root/"secrets/s3_secret_key").read_bytes(),secret);self.assertEqual(json.loads((root/"installation.json").read_text())["version"],"v1.1.0")
-        with self.assertRaises(ValueError):deployment.update(self.args(version="v1.0.0"))
+    def test_update_records_configuration_failure_after_stopping_services(self):
+        root = self.prepare()
+        original = (root / ".env").read_bytes()
+        self.docker.running = True
+        write = deployment.atomic_write
 
+        def fail_env(path, data):
+            if path == root / ".env":
+                raise OSError("injected write failure")
+            write(path, data)
+
+        with patch.object(deployment, "atomic_write", fail_env):
+            with self.assertRaisesRegex(OSError, "injected write failure"):
+                deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
+        self.assertEqual((root / ".env").read_bytes(), original)
+        self.assertFalse(self.docker.running)
+        self.assertEqual(self.docker.stopped, ["app", "storage"])
+        receipt = json.loads(next(root.glob("updates/*/operation.json")).read_text())
+        self.assertEqual(receipt["state"], "failed")
+        self.assertEqual(receipt["phase"], "updating-configuration")
+
+    def test_failed_new_runtime_keeps_evidence_and_never_restarts_old_images(self):
+        root = self.prepare()
+        self.docker.running = True
+        self.docker.fail_app = True
+        with self.assertRaises(ValueError):
+            deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
+        self.assertIn(NEXT, (root / ".env").read_text())
+        self.assertFalse(self.docker.running)
+        receipt = next(root.glob("updates/*/operation.json"))
+        self.assertEqual(json.loads(receipt.read_text())["state"], "failed")
+        self.assertIn(APP, (receipt.parent / "before/.env").read_text())
+        self.assertEqual(json.loads((root / "installation.json").read_text())["version"], "v1.0.0")
+
+    def test_successful_update_keeps_secrets_and_refuses_version_downgrade(self):
+        root = self.prepare()
+        secret = (root / "secrets/s3_secret_key").read_bytes()
+        self.docker.running = True
+        updated = deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0",
+                                              storage_image="storage:v1.1.0", no_pull=False))
+        self.assertCountEqual(self.docker.pulled, ["app:v1.1.0", "storage:v1.1.0"])
+        self.assertEqual(self.docker.stopped, ["app", "storage"])
+        self.assertTrue(self.docker.running)
+        self.assertEqual((root / "secrets/s3_secret_key").read_bytes(), secret)
+        self.assertEqual(json.loads((root / "installation.json").read_text())["version"], "v1.1.0")
+        self.assertEqual(json.loads(Path(updated["receipt"]).read_text())["state"], "complete")
+        with self.assertRaises(ValueError):
+            deployment.update(self.args(version="v1.0.0"))
 
     def test_replaced_lock_parent_cannot_redirect_update_to_an_unlocked_deployment(self):
         import shutil
@@ -230,7 +300,7 @@ class InstallUpdateTests(unittest.TestCase):
             parent.rename(self.root / "held-parent")
             parent.symlink_to(outside, target_is_directory=True)
 
-        with patch.object(deployment.fcntl, "flock", replace_parent), patch.object(deployment, "cold_backup", self.backup):
+        with patch.object(deployment.fcntl, "flock", replace_parent):
             with self.assertRaises((ValueError, OSError)):
                 deployment.update(self.args(directory=str(root), version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
         self.assertEqual((outside / "deployment/.env").read_bytes(), original_env)
@@ -269,9 +339,8 @@ class InstallUpdateTests(unittest.TestCase):
                 else:
                     lock.touch(mode=0o600)
                     lock.chmod(0o666)
-                with patch.object(deployment, "cold_backup", self.backup):
-                    with self.assertRaises((ValueError, OSError)):
-                        deployment.update(self.args(directory=str(root), version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
+                with self.assertRaises((ValueError, OSError)):
+                    deployment.update(self.args(directory=str(root), version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
                 if kind == "hardlink":
                     self.assertEqual(outside.read_bytes(), b"keep private host data")
                 self.assertEqual(json.loads((root / "installation.json").read_text())["version"], "v1.0.0")
@@ -331,9 +400,8 @@ with module.deployment_lock(root):
         outside = self.root / "not-a-lock"
         outside.write_bytes(b"retain unrelated host file")
         lock.symlink_to(outside)
-        with patch.object(deployment, "cold_backup", self.backup):
-            with self.assertRaises((ValueError, OSError)):
-                deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
+        with self.assertRaises((ValueError, OSError)):
+            deployment.update(self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0"))
         self.assertEqual(outside.read_bytes(), b"retain unrelated host file")
         self.assertEqual(json.loads((root / "installation.json").read_text())["version"], "v1.0.0")
         self.assertFalse((root / "updates").exists())
@@ -387,12 +455,6 @@ with module.deployment_lock(root):
                     raise AssertionError("overlap test did not release the older updater")
             return resolve_image(ref, no_pull)
 
-        def backup_by_version(root, args, old):
-            target = self.root / "backups" / args.version
-            target.mkdir(parents=True)
-            (target / "complete").write_text("fixture\n")
-            return {"generation": args.version, "libraryId": "library", "storageId": "storage"}
-
         older = self.args(version="v1.1.0", app_image="app:v1.1.0", storage_image="storage:v1.1.0")
         newer = self.args(version="v1.2.0", app_image="app:v1.2.0", storage_image="storage:v1.2.0")
 
@@ -402,7 +464,7 @@ with module.deployment_lock(root):
             except BaseException as error:
                 older_errors.append(error)
 
-        with patch.object(deployment, "image", paused_image), patch.object(deployment, "cold_backup", backup_by_version):
+        with patch.object(deployment, "image", paused_image):
             thread = threading.Thread(target=run_older, name="older-updater")
             thread.start()
             try:
@@ -432,9 +494,8 @@ with module.deployment_lock(root):
 
 @unittest.skipUnless(os.environ.get("TAG_FILES_DEPLOYMENT_INTEGRATION")=="1","set TAG_FILES_DEPLOYMENT_INTEGRATION=1 for disposable real Docker install/update")
 class RealDockerInstallUpdate(unittest.TestCase):
-    def test_installs_and_updates_disposable_pair_preserving_native_backup_and_tags(self):
+    def test_update_after_compose_down_preserves_tags_and_credentials(self):
         import socket
-        import subprocess
         import time
         import urllib.request
         import urllib.error
@@ -443,7 +504,6 @@ class RealDockerInstallUpdate(unittest.TestCase):
         project="tag-files-install-"+uuid.uuid4().hex[:12]
         app=os.environ.get("TAG_FILES_APP_IMAGE","tag-files-app:local")
         storage=os.environ.get("TAG_FILES_STORAGE_IMAGE","tag-files-storage:local-check")
-        tool=os.environ.get("TAG_FILES_BACKUP_IMAGE","tag-files-cold-backup:local-drill")
         sock=socket.socket();sock.bind(("127.0.0.1",0));port=sock.getsockname()[1];sock.close()
         path=root/"deployment"
         def invoke(script,args):
@@ -464,15 +524,14 @@ class RealDockerInstallUpdate(unittest.TestCase):
             created=request("POST","/api/v1/tags",{"name":"persistent雪"})
             tag_id=created["resource"]["id"]
             secret=(path/"secrets/s3_secret_key").read_bytes()
-            updated=invoke("update",["--directory",str(path),"--version","v0.2.0","--app-image",app,"--storage-image",storage,"--no-pull","--backup-tool-image",tool,"--backup-destination",str(root/"backups"),"--backup-generation","before-update"])
+            deployment.compose(path, "down")
+            updated=invoke("update",["--directory",str(path),"--version","v0.2.0","--app-image",app,"--storage-image",storage,"--no-pull"])
             self.assertEqual(updated["state"],"running")
             tags=request("GET","/api/v1/tags")
             self.assertTrue(any(t["id"]==tag_id and t["name"]=="persistent雪" for t in tags))
             self.assertEqual((path/"secrets/s3_secret_key").read_bytes(),secret)
-            self.assertTrue((root/"backups/before-update/complete").is_file())
-            r=subprocess.run([str(deployment.REPO/"tools/backup/cold-backup"),"verify","--image",tool,"--archive",str(root/"backups/before-update")],capture_output=True,text=True)
-            self.assertEqual(r.returncode,0,r.stderr)
-            print("Disposable real Docker install + cold-backup/update preserved tag ID/Unicode name/credentials; elapsed %.3fs"%(time.monotonic()-begin))
+            self.assertEqual(json.loads(Path(updated["receipt"]).read_text())["state"], "complete")
+            print("Docker update after Compose down preserved tag ID, Unicode name and credentials in %.3fs" % (time.monotonic() - begin))
         finally:
             # Only this random project's containers/volumes are selected.
             if (path/".env").is_file():

@@ -7,7 +7,7 @@ created: 2026-11-24
 
 ## Summary
 
-If the new version fails to start, `scripts/update` stops both services and leaves the library down; it does not return to the previous images. Recovery is manual, from the receipt and the backup the update made.
+If the new version fails to start, `scripts/update` stops both services. The owner must inspect the update receipt and recover manually. Determine when it is safe to return to the previous images.
 
 ## Decisions
 
@@ -25,12 +25,9 @@ If the new version fails to start, `scripts/update` stops both services and leav
 
 ## Spec
 
-Found while validating the docs against the code during af-setup (2026-11-24).
-
-- `scripts/deployment.py:340-349`. Receipts keep the old `.env`, `compose.yml` and `installation.json` in `updates/<ts>-<uuid>/before/`.
-- Constraint: schema migrations are forward-only ("schema rollback is never automatic", `deployment.py:290`). After the new app has migrated the schema, going back means restoring the cold backup this update made.
-- Needs a brainstorm: automatic image rollback only when the schema is unchanged, or an explicit `scripts/update --rollback` that restores the backup.
-- Docs: `docs/operations/README.md#updates`.
+- Receipts keep the old `.env`, `compose.yml` and `installation.json` in `updates/<ts>-<uuid>/before/`.
+- Schema migrations are forward-only. Never start previous images against an incompatible library.
+- Decide whether to offer an explicit rollback or automate it only when compatibility can be established.
 
 ## Plan
 

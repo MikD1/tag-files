@@ -56,8 +56,7 @@ func observeVolume(root string) (volumeLocation, error) {
 var unescapeMount = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 // For a desktop file share the kernel's mount root plus the path within that
-// mount names the backing directory. /data in storage and /storage in a backup
-// helper can refer to the same directory through different bind mounts.
+// mount names the backing directory across different bind mounts.
 func mountedVolume(mounts io.Reader, mountID, path, physical string) (volumeLocation, error) {
 	scanner := bufio.NewScanner(mounts)
 	// Overlay mounts can list many lowerdirs before the entry we need.

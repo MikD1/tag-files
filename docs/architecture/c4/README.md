@@ -37,31 +37,26 @@ graph TB
     TagFiles.Spa@{ shape: rounded, label: "Web UI" }
     TagFiles.Installer@{ shape: rectangle, label: "Deployment tools" }
     TagFiles.App@{ shape: rectangle, label: "Application" }
-    TagFiles.BackupTool@{ shape: rectangle, label: "Cold backup tool" }
+    TagFiles.Db@{ shape: disk, label: "Metadata" }
     TagFiles.Scratch@{ shape: disk, label: "Scratch" }
     TagFiles.Storage@{ shape: rectangle, label: "Storage" }
-    TagFiles.Db@{ shape: disk, label: "Metadata" }
     TagFiles.Media@{ shape: disk, label: "Media volume" }
   end
   Github@{ shape: rectangle, label: "GitHub" }
   Owner -. "`browses, tags and uploads`" .-> TagFiles.Spa
   Owner -. "`installs and updates`" .-> TagFiles.Installer
-  Owner -. "`backs up and restores`" .-> TagFiles.BackupTool
   TagFiles.Spa -. "`[...]`" .-> TagFiles.App
   TagFiles.App -. "`reads and writes`" .-> TagFiles.Db
   TagFiles.App -. "`runs FFmpeg attempts in`" .-> TagFiles.Scratch
   TagFiles.App -. "`stores, reads and deletes media;
 pairs the library; queries capacity`" .-> TagFiles.Storage
-  TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Db
   TagFiles.Storage -. "`[...]`" .-> TagFiles.Media
-  TagFiles.BackupTool -. "`archives and restores`" .-> TagFiles.Media
-  TagFiles.Installer -. "`runs before a pinned update`" .-> TagFiles.BackupTool
   TagFiles.Installer -. "`pulls app and storage images`" .-> Github
   classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
-  class TagFiles.Spa,TagFiles.Installer,TagFiles.App,TagFiles.BackupTool,TagFiles.Scratch,TagFiles.Storage,TagFiles.Db,TagFiles.Media primary
+  class TagFiles.Spa,TagFiles.Installer,TagFiles.App,TagFiles.Db,TagFiles.Scratch,TagFiles.Storage,TagFiles.Media primary
   classDef gray fill:#737373,stroke:#525252,color:#fafafa
   class Github gray
-  linkStyle 0,1,2,3,4,5,6,7,8,9,10,11 stroke:#8D8D8D,stroke-dasharray:8 4
+  linkStyle 0,1,2,3,4,5,6,7 stroke:#8D8D8D,stroke-dasharray:8 4
 ```
 
 ### C3 · Application components

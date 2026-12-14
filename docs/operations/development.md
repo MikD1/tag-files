@@ -40,7 +40,7 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | Command | Coverage |
 | --- | --- |
 | `scripts/generate` | sqlc and OpenAPI Go/TypeScript generation |
-| `scripts/check` | Generated output, gofmt, Go vet/tests/race for `app`, Go vet and race tests for `tools/backup`, Python tests for `tools/backup` and `scripts/test_*.py` (integration cases skip without their flags), web checks |
+| `scripts/check` | Generated output, gofmt, Go vet/tests/race for `app`, Python tests in `scripts/test_*.py` (integration cases skip without their flags), web checks |
 | `scripts/check-web` | TypeScript, ESLint, unit tests, production web build |
 | `npm --prefix web run test:browser` | Chromium/WebKit against a Go HTTP/SQLite fixture; needs Go and free ports 18080 and 15173 |
 | `scripts/check-media` | Host FFmpeg and worker/media integration |
@@ -53,7 +53,6 @@ Vite proxies `/api` and `/media` to `http://127.0.0.1:8080`; set
 | `scripts/check-large-upload` | 20 GiB upload (50-minute timeout) |
 | `scripts/check-browser-large`, `scripts/check-browser-performance` | Large and performance browser runs; require `TAG_FILES_BROWSER_APP_IMAGE`, `TAG_FILES_BROWSER_STORAGE_IMAGE` |
 | `scripts/check-performance` | Performance checks |
-| `tools/backup/check-drill` | Isolated backup/restore integration suite |
 
 `scripts/check-app-image` creates its disposable library under `TMPDIR`.
 Use a directory on a disk with room for the default processing reservations
@@ -71,15 +70,13 @@ For the Docker Desktop restart regression, run the host-data integration test
 with `TMPDIR` on a writable VirtioFS or Docker Desktop file share. Supply the
 v0.31.0 storage image and the locally built current images. The test changes the
 inode of a stopped disposable library directory at the same path, reproduces
-the old refusal, exercises a pinned update with its cold backup and reads the
-photo after two more container recreations. On the restored format 2 library it
-also checks that a Compose pull upgrades a stale marker and preserves the media.
+the old refusal and checks that both the pinned updater and a Compose pull
+upgrade a stale format 2 marker while preserving the original media.
 
 ```sh
 TMPDIR=/path/on/file-share TAG_FILES_DEPLOYMENT_INTEGRATION=1 \
   TAG_FILES_DESKTOP_V2_IMAGE=ghcr.io/mikd1/tag-files-storage:0.31.0 \
   TAG_FILES_APP_IMAGE=tag-files-app:local \
   TAG_FILES_STORAGE_IMAGE=tag-files-storage:local-check \
-  TAG_FILES_BACKUP_IMAGE=tag-files-cold-backup:local-drill \
   python3 -m unittest discover -s scripts -p test_host_data.py -v
 ```

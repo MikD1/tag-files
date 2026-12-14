@@ -48,8 +48,7 @@ docker compose stop && docker compose pull && docker compose up -d
 
 Docker pulls the public stable app and storage images and reuses your library,
 port and credentials. If the pull fails, retry the same command. An ordinary
-restart with `docker compose up -d` reuses the downloaded images. You can make
-a [cold backup](docs/operations/README.md#backups-and-restore) separately before updating.
+restart with `docker compose up -d` reuses the downloaded images.
 
 ## Where your data lives
 
@@ -74,23 +73,19 @@ du -sh "$HOME/tag-files/data" "$HOME/tag-files/scratch"
 df -h "$HOME/tag-files"
 ```
 
-To put everything on another disk, run the installer once with, for example,
+To install a new library on another disk, run the installer once with
 `--directory /mnt/photos/tag-files`. All paths above then use that directory.
 On Docker Desktop, allow that directory in its file-sharing settings if needed.
 Media uses SeaweedFS's native storage format inside `data/media/`.
 
-Back up **`data/`, `secrets/`, the Compose files, `.env`, and receipts together**, using the documented
-[cold backup and restore procedure](docs/operations/README.md#backups-and-restore).
-The backup guide lists which host script and backup image to use. Both services
-must be stopped for a consistent backup. `scratch/` can be excluded. Stopping or removing
-containers preserves these host directories. Use `docker compose stop` to
-keep the containers available for the backup tool.
+Stopping or removing containers preserves these host directories. Keep
+`data/metadata/`, `data/media/` and `secrets/` together in the original deployment.
 
 ## Documentation
 
 - [Product](docs/product/README.md): pages, rules, and the search language
 - [Architecture](docs/architecture/README.md): C4 views, data model, media pipeline, decisions
-- [Operations](docs/operations/README.md): installation, configuration, updates, backup/restore, releases
+- [Operations](docs/operations/README.md): installation, configuration, updates, releases
 - [Development and checks](docs/operations/development.md)
 - [HTTP API contract](api/openapi.yaml)
 - [Agent guide](AGENTS.md)

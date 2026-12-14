@@ -4,8 +4,7 @@ Tag Files is a local media library: a browser SPA, one Go application, and a
 private object store, run by Docker Compose on the owner's machine. SQLite holds
 metadata and durable work; SeaweedFS holds media bytes. The application serves
 the SPA, JSON API, uploads and media from one origin and runs background jobs
-and FFmpeg in the same process. Installation and cold backup run as separate
-command-line tools.
+and FFmpeg in the same process. Command-line tools handle installation and updates.
 
 ## Diagrams
 
@@ -21,8 +20,7 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 | Metadata (`data/metadata/`) | Catalog, organization, uploads, jobs, receipts, idempotency results | SQLite via `mattn/go-sqlite3` |
 | Scratch (`scratch/`) | Disposable media-processing workspace | Host directory |
 | Storage (`app/cmd/storage-run`) | Private S3 gateway in front of SeaweedFS; storage profile, identity and fencing | Go, SeaweedFS 4.53 `weed mini`, LevelDB2 |
-| Deployment tools (`scripts/` and Compose) | Fresh installation, stable-channel updates, optional pinned updates with a cold backup | Docker Compose, POSIX sh, Python for the pinned updater |
-| Cold backup tool (`tools/backup/`) | Backup, verify and restore of the stopped library pair | Go, Python host script |
+| Deployment tools (`scripts/` and Compose) | Fresh installation, stable-channel updates, optional pinned updates | Docker Compose, POSIX sh, Python for the pinned updater |
 
 ## Key concepts
 
@@ -30,8 +28,8 @@ components, deployment. They are generated from the LikeC4 model in `c4/`.
 and storage `:stable` images. Owners update with
 `docker compose stop`, `docker compose pull` and `docker compose up -d`.
 The installer records the original image IDs in the receipt and `.env`.
-Cold backup is a separate operation. Before opening SQLite, a stable app queries
-storage over signed control and rejects a different reported stable release.
+Before opening SQLite, a stable app queries storage over signed control and
+rejects a different reported stable release.
 
 **Same origin, private storage.** Compose publishes only the application on
 `127.0.0.1`. Storage sits on an internal network; storage credentials stay in the
@@ -87,9 +85,6 @@ disposable; incoming bytes stay in object storage until publication and cleanup.
 handlers and TypeScript types. PATCH and DELETE use `If-Match` version checks;
 POST commands carry an `Idempotency-Key` with durable replayable results. Part
 uploads and media are raw handlers outside JSON binding.
-
-**Cold backup.** The offline tool archives both stopped services and their
-deployment configuration. See [backup and restore](../operations/README.md#backups-and-restore).
 
 ## Contents
 
