@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-14
 ---
@@ -20,6 +20,11 @@ People can move a whole branch without reassigning its files.
 - Deleting a collection moves its children up one level. Its own files and pending uploads lose their assignment. All media survive.
 
 ## Outcome
+
+Collections support nested browsing, moving branches and promoting children on
+deletion. Schema 10 preserves existing assignments and makes old collections
+roots. Repeated paths use IDs in pickers and ambiguous sibling links. No new
+settings or storage changes. No follow-up work identified.
 
 ---
 
@@ -68,7 +73,7 @@ erDiagram
 - [x] Define nullable parents and separate command inputs in OpenAPI.
 - [x] Migrate schema 9 and implement atomic moves, deletion and replay with Go coverage.
 - [x] Add paths, parent selection, browsing and browser coverage.
-- [ ] Document hierarchy and deletion, run project and browser checks, review and resolve findings.
+- [x] Document hierarchy and deletion, run project and browser checks, review and resolve findings.
 
 ## Log
 
@@ -85,3 +90,5 @@ erDiagram
   for repeated names. Added ID labels where needed and regression tests.
 - Browser tests reach a child from an empty parent and by search, assign a file,
   move the branch and verify both pickers, scoped search and the old link.
+- Passed scripts/check, all 62 Chromium and WebKit tests, a focused rerun on
+  both engines after the review fix and LikeC4 validation and export.
