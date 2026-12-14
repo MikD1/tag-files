@@ -2,6 +2,15 @@
 
 Newest first. Only decisions that are costly to reverse or would surprise a newcomer. Replaced decisions are marked "Superseded", not deleted.
 
+## 2026-12-14 Collections have one optional parent
+
+Store a parent ID so a single update moves a branch and preserves every
+collection link and file assignment. Names can repeat and contain literal
+slashes, so clients derive paths from the directory by ID. Moves require
+an ancestry check in the writer transaction. Deleting a node promotes its
+children one level and unassigns its own files and pending uploads. This
+preserves the rest of the tree but can leave siblings with identical names.
+
 ## 2026-12-04 Compose pulls stable images for routine updates
 
 The release ships one complete `compose.yml` that names the public stable app

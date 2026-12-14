@@ -67,7 +67,7 @@ erDiagram
 
 - [x] Define nullable parents and separate command inputs in OpenAPI.
 - [x] Migrate schema 9 and implement atomic moves, deletion and replay with Go coverage.
-- [ ] Add paths, parent selection, browsing and browser coverage.
+- [x] Add paths, parent selection, browsing and browser coverage.
 - [ ] Document hierarchy and deletion, run project and browser checks, review and resolve findings.
 
 ## Log
@@ -81,3 +81,7 @@ erDiagram
   while preserving the original name, version and command identity.
 - A disposable API probe built 1,200 levels and rejected a move under the last
   descendant. Two simultaneous opposite moves returned one success and one 422.
+- Independent review found indistinguishable sibling links and edit buttons
+  for repeated names. Added ID labels where needed and regression tests.
+- Browser tests reach a child from an empty parent and by search, assign a file,
+  move the branch and verify both pickers, scoped search and the old link.

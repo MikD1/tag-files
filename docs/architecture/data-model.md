@@ -1,12 +1,13 @@
 # Data model
 
 SQLite schema from the Goose migrations in `app/internal/store/migrations/`
-(schema version 9). Static queries live in `app/internal/store/queries/`.
+(schema version 10). Static queries live in `app/internal/store/queries/`.
 
 ## Catalog
 
 ```mermaid
 erDiagram
+    COLLECTIONS |o--o{ COLLECTIONS : contains
     COLLECTIONS |o--o{ ITEMS : groups
     ITEMS ||--o{ ITEM_TAGS : has
     TAGS ||--o{ ITEM_TAGS : labels
@@ -14,6 +15,12 @@ erDiagram
     ITEMS }o--o| ASSETS : "primary"
     ITEMS ||--o{ VIEW_EVENTS : counts
 
+    COLLECTIONS {
+        integer id PK
+        integer parent_id FK
+        string name
+        integer version
+    }
     ITEMS {
         integer id PK
         integer collection_id FK
@@ -95,7 +102,7 @@ their AST JSON; navigation contexts hold ordered item IDs.
 | `items` | Catalog entry: integer ID (1..2^53−1), kind (`Unknown`, `Text`, `Image`, `Video`, `Audio`), nullable duration in 100 ns ticks, favorite flag, view count, at most one collection, state `importing`/`ready`/`deleting`/`missing`. A ready item must own a verified or published primary asset (enforced by triggers). |
 | `tags` | Label identified by integer ID. Names are case sensitive (`COLLATE BINARY`), not normalized and may repeat. |
 | `item_tags` | Item–tag membership; cascades from both sides. |
-| `collections` | Named group of items. Deleting one clears item and pending-upload memberships and keeps the items. |
+| `collections` | An indexed, nullable parent ID places a collection in a tree. The writer checks ancestry before moving a branch. Deletion promotes immediate children, clears direct item and upload assignments and bumps versions of affected rows atomically. |
 | `categories` | Name, query text, versioned AST bound to tag IDs, optional media kind, validation state `valid`/`unresolved`/`needs_review`. |
 | `assets` | Immutable byte descriptor (UUID by code): role `primary` or `poster`, bucket/key, size, SHA-256, content type, dimensions, rotation, state `candidate`/`verified`/`published`/`missing`. Candidates have no item yet. Triggers protect bytes, descriptors and ready primaries. |
 | `view_events` | Each client event ID counts once per item. A new view updates the item's count and `last_view_at_utc` together. History orders items by this timestamp. |

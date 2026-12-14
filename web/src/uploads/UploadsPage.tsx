@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Modal, Select } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
+import { collectionOptions } from '../catalog/collections';
 import { collectionsQuery } from '../api/queries';
 import { errorMessage } from '../api/client';
 import { Button } from '../components/Button';
@@ -29,7 +30,7 @@ function CopyUploadID({ id }: { id: string }) {
 
 export function UploadsPage({ coordinator = getUploadCoordinator() }: { coordinator?: UploadCoordinator }) {
   const snapshot = useUploads(coordinator);
-  const collections = useQuery(collectionsQuery);
+  const collections = useQuery({ ...collectionsQuery, select: collectionOptions });
   const input = useRef<HTMLInputElement>(null);
   const reselectInput = useRef<HTMLInputElement>(null);
   const reselectId = useRef<string | null>(null);
@@ -100,7 +101,7 @@ export function UploadsPage({ coordinator = getUploadCoordinator() }: { coordina
       <p>{chosen.length} {chosen.length === 1 ? 'file' : 'files'} selected</p>
       <Select label="Collection" placeholder="No collection" searchable clearable nothingFoundMessage="No collections found"
         value={collection} onChange={setCollection}
-        data={(collections.data ?? []).map((entry) => ({ value: String(entry.id), label: entry.name }))}
+        data={collections.data ?? []}
         rightSection={<Icon name="chevrons-up-down" className="upload-collection-chevron"/>}
         renderOption={({ option, checked }) => <>{checked && <Icon name="check" className="upload-collection-check"/>}<span>{option.label}</span></>}/>
       {collections.error && <p role="alert" className="form-error">{errorMessage(collections.error)}</p>}

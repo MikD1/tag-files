@@ -15,7 +15,7 @@ UI: the content and its tags are the focus.
 | `/content/:id` | Viewer for one item |
 | `/uploads` | Queue of unfinished and failed uploads |
 | `/tags` | Tags with usage statistics; create and rename |
-| `/collections` | Collections with covers; create, rename, delete |
+| `/collections` | Top-level collections and name search at every depth |
 | `/categories` | Create, edit and delete categories |
 
 The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
@@ -69,11 +69,18 @@ Background uploads finish without interrupting the list or losing your scroll po
 
 ## Collections
 
-- An item belongs to at most one collection. Names are 1–200 characters and may
-  repeat.
-- The cover is the poster of the oldest ready item in the collection.
-- Deleting a collection removes it from its items and pending uploads; the
-  media stay.
+- Open a collection to see its path, immediate children and own files. Follow
+  the path back up the tree. Empty collections stay accessible. Tag search
+  within a collection shows matching direct files only.
+- Each file belongs to at most one collection. Counts and covers use only
+  direct files. The oldest ready file supplies the cover. A folder icon stands
+  in when there is no poster.
+- Choose a parent when creating or editing a collection. Moving a collection
+  moves its entire branch and keeps links working. Names may repeat and can
+  include slashes. The limit is 200 UTF-16 code units. Pickers show full paths
+  and add IDs to distinguish identical paths.
+- Deleting a collection moves its immediate children up one level. Its own
+  files and pending uploads lose their assignment. All media survive.
 
 ## Categories
 

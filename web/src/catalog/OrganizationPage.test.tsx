@@ -3,7 +3,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Routes, Route } from 'react-router';
+import { defaultPreferences } from '../preferences';
+import { LibraryPage } from './LibraryPage';
 import { OrganizationPage } from './OrganizationPage';
 import type { Schema } from '../api/client';
 function setup(lost = false) {
@@ -61,4 +63,62 @@ describe('organization create receipts', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(writes).toHaveLength(1); expect(writes[0]!.body).toEqual({ name: 'original' });
   });
+});
+
+it('offers only legal parents and sends an explicit null when moving a branch to top level', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  cache.setQueryData(['collections'], [
+    { id: 2, name: 'child', parentId: 1, itemCount: 0, version: 3 },
+    { id: 3, name: 'leaf', parentId: 2, itemCount: 0, version: 1 },
+    { id: 1, name: 'root', parentId: null, itemCount: 0, version: 1 },
+  ]);
+  const writes: Request[] = [];
+  vi.stubGlobal('fetch', async (request: Request) => {
+    writes.push(request);
+    return Response.json({ id: 2, name: 'child', parentId: null, itemCount: 0, version: 4 });
+  });
+  const user = userEvent.setup();
+  render(<MantineProvider env="test"><QueryClientProvider client={cache}><MemoryRouter><OrganizationPage kind="collections"/></MemoryRouter></QueryClientProvider></MantineProvider>);
+  expect(screen.getByRole('link', { name: 'root' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /child/ })).not.toBeInTheDocument();
+  await user.type(screen.getByRole('searchbox'), 'child');
+  expect(screen.getByRole('link', { name: 'root › child' })).toHaveAttribute('href', '/library?collectionId=2');
+  await user.click(screen.getByRole('button', { name: 'Edit child' }));
+  const parent = screen.getByRole('combobox', { name: 'Parent collection' });
+  expect(parent).toHaveValue('root');
+  await user.clear(parent);
+  expect((await screen.findAllByRole('option')).map(option => option.textContent)).toEqual(['Top level', 'root']);
+  await user.click(screen.getByRole('option', { name: 'Top level' }));
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/subcollections move up one level.*pending uploads/);
+  expect(writes).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]!.method).toBe('PATCH');
+  expect(writes[0]!.headers.get('If-Match')).toBe('"3"');
+  expect(await writes[0]!.json()).toEqual({ name: 'child', parentId: null });
+});
+
+it('makes same-named children distinct in search, browsing and breadcrumbs', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  cache.setQueryData(['collections'], [
+    { id: 1, name: 'Root', parentId: null, itemCount: 0, version: 1 },
+    { id: 2, name: 'Trips', parentId: 1, itemCount: 0, version: 1 },
+    { id: 3, name: 'Trips', parentId: 1, itemCount: 0, version: 1 },
+  ]);
+  vi.stubGlobal('fetch', async () => Response.json({ items: [], totalItems: 0, totalPages: 0, page: 1, pageSize: 300 }));
+  const user = userEvent.setup();
+  render(<MantineProvider env="test"><QueryClientProvider client={cache}><MemoryRouter initialEntries={['/collections?search=Trips']}>
+    <Routes>
+      <Route path="/collections" element={<OrganizationPage kind="collections"/>}/>
+      <Route path="/library" element={<LibraryPage preferences={defaultPreferences} onPreferences={vi.fn()}/>}/>
+    </Routes>
+  </MemoryRouter></QueryClientProvider></MantineProvider>);
+  expect(screen.getByRole('button', { name: 'Edit Trips (#3)' })).toBeVisible();
+  await user.click(screen.getByRole('link', { name: 'Root › Trips (#2)' }));
+  expect(screen.getByRole('heading', { name: 'Trips (#2)', level: 1 })).toBeVisible();
+  await user.click(screen.getByRole('link', { name: 'Root' }));
+  expect(screen.getByRole('link', { name: 'Trips (#2)' })).toHaveAttribute('href', '/library?collectionId=2');
+  await user.click(screen.getByRole('link', { name: 'Trips (#3)' }));
+  expect(screen.getByRole('heading', { name: 'Trips (#3)', level: 1 })).toBeVisible();
 });
