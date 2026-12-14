@@ -20,6 +20,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items": {
         parameters: {
             query?: never;
@@ -560,6 +576,34 @@ export interface components {
             processingState: "ready" | "missing";
             version: components["schemas"]["Version"];
         };
+        LibraryCollection: {
+            id: components["schemas"]["EntityId"];
+            name: string;
+            /** @description Matching ready direct items */
+            itemCount: number;
+            /** @description Poster of the oldest direct match when available */
+            coverUrl?: string;
+        };
+        LibraryItemEntry: {
+            /** @enum {string} */
+            type: "item";
+            item: components["schemas"]["Item"];
+        };
+        LibraryCollectionEntry: {
+            /** @enum {string} */
+            type: "collection";
+            collection: components["schemas"]["LibraryCollection"];
+        };
+        LibraryEntry: components["schemas"]["LibraryItemEntry"] | components["schemas"]["LibraryCollectionEntry"];
+        LibraryPage: {
+            entries: components["schemas"]["LibraryEntry"][];
+            /** @description Number of cards across all pages */
+            totalResults: number;
+            page: number;
+            pageSize: number;
+            totalPages: number;
+            seed?: string;
+        };
         ItemPage: {
             items: components["schemas"]["Item"][];
             totalItems: number;
@@ -680,10 +724,10 @@ export interface components {
             /** @description Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query. */
             origin: string;
             /**
-             * @description Snapshot viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
+             * @description The library source snapshots standalone items in grouped order using kind, sort and seed. The history source snapshots viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
              * @enum {string}
              */
-            source?: "history";
+            source?: "history" | "library";
             anchorId?: components["schemas"]["EntityId"];
             q?: string;
             kind?: components["schemas"]["MediaKind"];
@@ -934,6 +978,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLibrary: {
+        parameters: {
+            query?: {
+                kind?: components["parameters"]["Kind"];
+                sort?: components["parameters"]["Sort"];
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+                seed?: components["parameters"]["Seed"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Standalone items and one card per matching direct collection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryPage"];
                 };
             };
             default: components["responses"]["Problem"];

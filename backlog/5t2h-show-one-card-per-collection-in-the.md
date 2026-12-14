@@ -64,4 +64,10 @@ flowchart LR
 
 ## Plan
 
+- [x] Define a typed Library page and navigation source and regenerate clients.
+- [ ] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
+- [ ] Integrate both views, Back, selection and cache updates with browser coverage.
+- [ ] Adapt first-use checks and document results and navigation.
+- [ ] Run project and browser checks, review against the Spec and resolve findings.
+
 ## Log

@@ -12,6 +12,19 @@ paths:
       responses:
         '200': {description: Ready photos and videos ordered by their most recent recorded view, content: {application/json: {schema: {$ref: '#/components/schemas/ItemPage'}}}}
         default: {$ref: '#/components/responses/Problem'}
+  /api/v1/library:
+    get:
+      tags: [catalog]
+      operationId: listLibrary
+      parameters:
+        - {$ref: '#/components/parameters/Kind'}
+        - {$ref: '#/components/parameters/Sort'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - {$ref: '#/components/parameters/Seed'}
+      responses:
+        '200': {description: Standalone items and one card per matching direct collection, content: {application/json: {schema: {$ref: '#/components/schemas/LibraryPage'}}}}
+        default: {$ref: '#/components/responses/Problem'}
   /api/v1/items:
     get:
       tags: [catalog]
@@ -430,6 +443,44 @@ components:
         contentUrl: {type: string}
         processingState: {type: string, enum: [ready, missing]}
         version: {$ref: '#/components/schemas/Version'}
+    LibraryCollection:
+      type: object
+      additionalProperties: false
+      required: [id, name, itemCount]
+      properties:
+        id: {$ref: '#/components/schemas/EntityId'}
+        name: {type: string}
+        itemCount: {type: integer, minimum: 1, description: Matching ready direct items}
+        coverUrl: {type: string, description: Poster of the oldest direct match when available}
+    LibraryItemEntry:
+      type: object
+      additionalProperties: false
+      required: [type, item]
+      properties:
+        type: {type: string, enum: [item]}
+        item: {$ref: '#/components/schemas/Item'}
+    LibraryCollectionEntry:
+      type: object
+      additionalProperties: false
+      required: [type, collection]
+      properties:
+        type: {type: string, enum: [collection]}
+        collection: {$ref: '#/components/schemas/LibraryCollection'}
+    LibraryEntry:
+      oneOf:
+        - {$ref: '#/components/schemas/LibraryItemEntry'}
+        - {$ref: '#/components/schemas/LibraryCollectionEntry'}
+    LibraryPage:
+      type: object
+      additionalProperties: false
+      required: [entries, totalResults, page, pageSize, totalPages]
+      properties:
+        entries: {type: array, items: {$ref: '#/components/schemas/LibraryEntry'}}
+        totalResults: {type: integer, minimum: 0, description: Number of cards across all pages}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1, maximum: 300}
+        totalPages: {type: integer, minimum: 0}
+        seed: {type: string}
     ItemPage:
       type: object
       additionalProperties: false
@@ -602,8 +653,8 @@ components:
         origin: {type: string, maxLength: 65536, description: Relative app URL with filters/page/scroll context; no external URL. Allows the percent-encoded maximum Unicode query.}
         source:
           type: string
-          enum: [history]
-          description: Snapshot viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
+          enum: [history, library]
+          description: The library source snapshots standalone items in grouped order using kind, sort and seed. The history source snapshots viewing history. An optional anchorId selects its 300-item page if the history exceeds 20000 items. Alternatively supply up to 300 orderedIds from a displayed History page to keep its order and skip unavailable items.
         anchorId: {$ref: '#/components/schemas/EntityId'}
         q: {type: string, maxLength: 4096}
         kind: {$ref: '#/components/schemas/MediaKind'}
