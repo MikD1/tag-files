@@ -54,11 +54,23 @@ SELECT c.*,(SELECT COUNT(*) FROM items i WHERE i.collection_id=c.id AND i.state=
   ORDER BY oldest.uploaded_at_utc,oldest.id LIMIT 1) AS cover_asset_id
 FROM collections c WHERE c.id=?;
 
--- name: CreateCollection :one
-INSERT INTO collections(name) VALUES(?) RETURNING *;
+-- name: CollectionAncestry :many
+WITH RECURSIVE ancestors AS (
+    SELECT t.id,t.parent_id FROM collections t WHERE t.id=?
+    UNION
+    SELECT c.id,c.parent_id FROM collections c JOIN ancestors a ON c.id=a.parent_id
+)
+SELECT id,parent_id FROM ancestors;
 
--- name: RenameCollection :one
-UPDATE collections SET name=?,version=version+1 WHERE id=? AND version=? RETURNING *;
+-- name: CreateCollection :one
+INSERT INTO collections(name,parent_id) VALUES(?,?) RETURNING *;
+
+-- name: UpdateCollection :one
+UPDATE collections SET name=?,parent_id=?,version=version+1 WHERE id=? AND version=? RETURNING *;
+
+-- name: PromoteCollectionChildren :exec
+UPDATE collections SET parent_id=sqlc.narg(destination),version=version+1
+WHERE parent_id=sqlc.arg(removed_id);
 
 -- name: ClearCollectionItems :exec
 UPDATE items SET collection_id=NULL,version=version+1 WHERE collection_id=?;

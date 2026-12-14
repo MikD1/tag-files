@@ -594,10 +594,23 @@ export interface components {
             /** Format: int64 */
             collectionId?: number | null;
         };
+        NewCollection: {
+            name: string;
+            /** Format: int64 */
+            parentId?: number | null;
+        };
+        /** @description Omit parentId to keep the current parent or send null to move to the top level. */
+        CollectionPatch: {
+            name?: string;
+            /** Format: int64 */
+            parentId?: number | null;
+        };
         Collection: {
             id: components["schemas"]["EntityId"];
             name: string;
             version: components["schemas"]["Version"];
+            /** Format: int64 */
+            parentId: number | null;
             itemCount: number;
             coverUrl?: string;
         };
@@ -1433,7 +1446,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: components["requestBodies"]["Name"];
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCollection"];
+            };
+        };
         responses: {
             /** @description Created collection */
             201: {
@@ -1488,7 +1505,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Group removed and memberships cleared; media retained */
+            /** @description Children promoted one level and direct memberships cleared. Media retained. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1509,9 +1526,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: components["requestBodies"]["Name"];
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionPatch"];
+            };
+        };
         responses: {
-            /** @description Renamed collection */
+            /** @description Updated collection */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

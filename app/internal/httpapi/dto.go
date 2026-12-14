@@ -155,16 +155,22 @@ func collectionDTO(ctx context.Context, q *dbgen.Queries, id int64) (api.Collect
 	if err != nil {
 		return api.Collection{}, err
 	}
-	return collectionValue(row.ID, row.Version, row.Name, row.ItemCount, row.CoverAssetID)
+	return collectionValue(row.ID, row.Version, row.Name, row.ParentID, row.ItemCount, row.CoverAssetID)
 }
-func collectionValue(id, version int64, name string, count int64, cover sql.NullString) (api.Collection, error) {
+func collectionValue(id, version int64, name string, parent sql.NullInt64, count int64, cover sql.NullString) (api.Collection, error) {
 	if err := domain.ValidateID(id); err != nil {
 		return api.Collection{}, fmt.Errorf("invalid stored collection ID")
 	}
 	if version < 1 || version > domain.MaxSafeInteger {
 		return api.Collection{}, fmt.Errorf("invalid stored collection version")
 	}
-	result := api.Collection{Id: id, Name: name, Version: version, ItemCount: int(count)}
+	result := api.Collection{Id: id, Name: name, Version: version, ItemCount: int(count), ParentId: null[int64](nil)}
+	if parent.Valid {
+		if err := domain.ValidateID(parent.Int64); err != nil {
+			return api.Collection{}, fmt.Errorf("invalid stored parent ID")
+		}
+		result.ParentId = null(&parent.Int64)
+	}
 	if cover.Valid {
 		result.CoverUrl = ptr("/media/" + cover.String)
 	}

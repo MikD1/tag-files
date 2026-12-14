@@ -214,7 +214,7 @@ func TestCollectionDeletionPreservesItemsAndBumpsTheirVersions(t *testing.T) {
 	var col dbgen.Collection
 	write(t, s, func(tx *sql.Tx) error {
 		var err error
-		col, err = CreateCollection(ctx, tx, "Travel")
+		col, err = CreateCollection(ctx, tx, "Travel", nil)
 		if err != nil {
 			return err
 		}
@@ -258,20 +258,26 @@ func TestTagNamesAndGlobalStatisticsGroupByExactName(t *testing.T) {
 			t.Fatalf("invalid tag %q", name)
 		}
 	}
-	if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := CreateCollection(ctx, tx, strings.Repeat("🙂", 101)); return err }); err == nil {
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := CreateCollection(ctx, tx, strings.Repeat("🙂", 101), nil)
+		return err
+	}); err == nil {
 		t.Fatal("UTF-16 length not enforced")
 	}
-	write(t, s, func(tx *sql.Tx) error { _, err := CreateCollection(ctx, tx, strings.Repeat("🙂", 100)); return err })
+	write(t, s, func(tx *sql.Tx) error {
+		_, err := CreateCollection(ctx, tx, strings.Repeat("🙂", 100), nil)
+		return err
+	})
 }
 
 func TestRemainingOrganizationCRUDAndFullCollectionDirectory(t *testing.T) {
 	s := library(t)
 	write(t, s, func(tx *sql.Tx) error {
-		col, err := CreateCollection(ctx, tx, "Original")
+		col, err := CreateCollection(ctx, tx, "Original", nil)
 		if err != nil {
 			return err
 		}
-		renamed, err := RenameCollection(ctx, tx, col.ID, col.Version, "Renamed")
+		renamed, err := PatchCollection(ctx, tx, col.ID, col.Version, CollectionPatch{Name: new("Renamed")})
 		if err != nil {
 			return err
 		}
@@ -279,7 +285,7 @@ func TestRemainingOrganizationCRUDAndFullCollectionDirectory(t *testing.T) {
 			t.Fatal(renamed)
 		}
 		for i := 0; i < 350; i++ {
-			if _, err := CreateCollection(ctx, tx, fmt.Sprintf("Collection %03d", i)); err != nil {
+			if _, err := CreateCollection(ctx, tx, fmt.Sprintf("Collection %03d", i), nil); err != nil {
 				return err
 			}
 		}
@@ -315,7 +321,7 @@ func TestRemainingOrganizationCRUDAndFullCollectionDirectory(t *testing.T) {
 func TestCollectionCoverUsesOldestItemEvenIfItsPosterIsMissing(t *testing.T) {
 	s := library(t)
 	write(t, s, func(tx *sql.Tx) error {
-		if _, err := CreateCollection(ctx, tx, "One"); err != nil {
+		if _, err := CreateCollection(ctx, tx, "One", nil); err != nil {
 			return err
 		}
 		for id := 1; id <= 2; id++ {

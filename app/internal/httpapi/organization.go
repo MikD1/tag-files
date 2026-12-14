@@ -162,7 +162,7 @@ func (s *server) ListCollections(ctx context.Context, r api.ListCollectionsReque
 		}
 		results := []api.Collection{}
 		for _, row := range rows {
-			dto, err := collectionValue(row.ID, row.Version, row.Name, row.ItemCount, row.CoverAssetID)
+			dto, err := collectionValue(row.ID, row.Version, row.Name, row.ParentID, row.ItemCount, row.CoverAssetID)
 			if err != nil {
 				return response{}, err
 			}
@@ -173,7 +173,7 @@ func (s *server) ListCollections(ctx context.Context, r api.ListCollectionsReque
 }
 func (s *server) CreateCollection(ctx context.Context, r api.CreateCollectionRequestObject) (api.CreateCollectionResponseObject, error) {
 	return s.command(ctx, r.Params.IdempotencyKey, r.Body, func(tx *sql.Tx) (response, error) {
-		row, err := organization.CreateCollection(ctx, tx, r.Body.Name)
+		row, err := organization.CreateCollection(ctx, tx, r.Body.Name, nullablePtr(r.Body.ParentId))
 		if err != nil {
 			return response{}, err
 		}
@@ -207,7 +207,9 @@ func (s *server) RenameCollection(ctx context.Context, r api.RenameCollectionReq
 		return nil, err
 	}
 	return s.mutation(ctx, func(tx *sql.Tx) (response, error) {
-		row, err := organization.RenameCollection(ctx, tx, r.Id, version, r.Body.Name)
+		row, err := organization.PatchCollection(ctx, tx, r.Id, version, organization.CollectionPatch{
+			Name: r.Body.Name, ParentID: nullablePtr(r.Body.ParentId), SetParent: r.Body.ParentId.IsSpecified(),
+		})
 		if err != nil {
 			return response{}, err
 		}

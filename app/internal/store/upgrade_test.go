@@ -2,12 +2,35 @@ package store
 
 import (
 	"database/sql"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
 )
+
+func openUpgradeFixture(t *testing.T, version int64) (string, *sql.DB) {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite3", dsn(filepath.Join(dir, "library.sqlite"), false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	files, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	return dir, db
+}
 
 func TestSchemaOneUpgradePreservesLibraryAndLiveWriteIntentsOutliveSessions(t *testing.T) {
 	dir := t.TempDir()
@@ -248,5 +271,48 @@ func TestSchemaTwoUpgradePreservesOldCandidatesAndFreezesNewOutputDescriptor(t *
 	}
 	if err := db.Reader().QueryRow("SELECT duration_ticks FROM assets WHERE id='new-candidate'").Scan(&ticks); err != nil || ticks.Int64 != 9223372036854775807 {
 		t.Fatal("candidate duration lost exact int64 ticks")
+	}
+}
+
+func TestSchemaNineUpgradeKeepsFlatCollectionsAndAssignments(t *testing.T) {
+	dir, db := openUpgradeFixture(t, 9)
+	if _, err := db.Exec(`INSERT INTO collections(id,name,version) VALUES(14,'猫/猫',3),(23,'猫/猫',5);
+INSERT INTO items(id,media_kind,uploaded_at_utc,state,collection_id,version)
+VALUES(7,'Image','2026-01-01T00:00:00.0000000Z','missing',23,6);
+INSERT INTO upload_sessions(id,batch_id,client_file_id,client_filename,expected_size,part_size,part_count,incoming_key,state,created_at_utc,collection_id,version)
+VALUES('upload','batch','file','cat.jpg',7,5242880,1,'incoming/key','receiving','2026-01-01T00:00:00.0000000Z',14,8);
+INSERT INTO operation_results VALUES('op','digest','completed',201,
+'{"status":201,"body":{"operationId":"op","resource":{"id":14,"name":"original","itemCount":0,"version":1}}}','created','expires');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, check := range []struct {
+		query string
+		want  int
+	}{
+		{`SELECT count(*) FROM collections WHERE name='猫/猫' AND parent_id IS NULL AND (id,version) IN ((14,3),(23,5))`, 2},
+		{`SELECT count(*) FROM items WHERE id=7 AND collection_id=23 AND version=6`, 1},
+		{`SELECT count(*) FROM upload_sessions WHERE id='upload' AND collection_id=14 AND version=8`, 1},
+		{`SELECT count(*) FROM operation_results WHERE operation_id='op' AND request_hash='digest'
+           AND json_type(result_json,'$.body.resource.parentId')='null'
+           AND json_extract(result_json,'$.body.resource.name')='original'`, 1},
+	} {
+		var n int
+		if err := s.Reader().QueryRow(check.query).Scan(&n); err != nil || n != check.want {
+			t.Fatalf("%s: count %d want %d, %v", check.query, n, check.want, err)
+		}
+	}
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE collections SET parent_id=999 WHERE id=14")
+		return err
+	}); err == nil {
+		t.Fatal("foreign key accepted a nonexistent parent")
 	}
 }

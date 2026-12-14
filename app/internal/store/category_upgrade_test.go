@@ -3,39 +3,14 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"io/fs"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/mikd1/tag-files/app/internal/store/dbgen"
-	"github.com/pressly/goose/v3"
 )
 
-func openCategoryUpgradeFixture(t *testing.T, version int64) (string, *sql.DB) {
-	t.Helper()
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite3", dsn(filepath.Join(dir, "library.sqlite"), false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	files, err := fs.Sub(migrationFiles, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := goose.NewProvider(goose.DialectSQLite3, db, files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, version); err != nil {
-		t.Fatal(err)
-	}
-	return dir, db
-}
-
 func TestSchemaSevenUpgradePreservesCategoryMetadataAndAllocatedIDs(t *testing.T) {
-	dir, db := openCategoryUpgradeFixture(t, 7)
+	dir, db := openUpgradeFixture(t, 7)
 	const ast = `{"op":"tag","term":{"sourceName":"travel","tagIds":[14]}}`
 	_, err := db.Exec(`ALTER TABLE saved_searches ADD COLUMN annotation TEXT;
 INSERT INTO tags(id,name) VALUES(14,'travel');
@@ -74,7 +49,7 @@ DELETE FROM saved_searches WHERE id=90;`, ast)
 }
 
 func TestSchemaEightUpgradePreservesCategoryNavigation(t *testing.T) {
-	dir, db := openCategoryUpgradeFixture(t, 8)
+	dir, db := openUpgradeFixture(t, 8)
 	const fields = `"q":"savedSearchId=42","queryAst":{"op":"tag","term":{"sourceName":"savedSearchVersion","tagIds":[1]}},"sort":"UploadedAsc"`
 	cases := []struct{ id, before, after string }{
 		{"category",

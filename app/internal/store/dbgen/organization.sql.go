@@ -28,6 +28,43 @@ func (q *Queries) ClearCollectionUploads(ctx context.Context, collectionID sql.N
 	return err
 }
 
+const collectionAncestry = `-- name: CollectionAncestry :many
+WITH RECURSIVE ancestors AS (
+    SELECT t.id,t.parent_id FROM collections t WHERE t.id=?
+    UNION
+    SELECT c.id,c.parent_id FROM collections c JOIN ancestors a ON c.id=a.parent_id
+)
+SELECT id,parent_id FROM ancestors
+`
+
+type CollectionAncestryRow struct {
+	ID       int64
+	ParentID sql.NullInt64
+}
+
+func (q *Queries) CollectionAncestry(ctx context.Context, id int64) ([]CollectionAncestryRow, error) {
+	rows, err := q.db.QueryContext(ctx, collectionAncestry, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CollectionAncestryRow{}
+	for rows.Next() {
+		var i CollectionAncestryRow
+		if err := rows.Scan(&i.ID, &i.ParentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createCategory = `-- name: CreateCategory :one
 INSERT INTO categories(name,query_text,query_ast_json,parser_version,media_kind,validation_state)
 VALUES(?,?,?,?,?,?) RETURNING id, name, query_text, query_ast_json, parser_version, media_kind, validation_state, version
@@ -66,13 +103,23 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 }
 
 const createCollection = `-- name: CreateCollection :one
-INSERT INTO collections(name) VALUES(?) RETURNING id, name, version
+INSERT INTO collections(name,parent_id) VALUES(?,?) RETURNING id, name, version, parent_id
 `
 
-func (q *Queries) CreateCollection(ctx context.Context, name string) (Collection, error) {
-	row := q.db.QueryRowContext(ctx, createCollection, name)
+type CreateCollectionParams struct {
+	Name     string
+	ParentID sql.NullInt64
+}
+
+func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionParams) (Collection, error) {
+	row := q.db.QueryRowContext(ctx, createCollection, arg.Name, arg.ParentID)
 	var i Collection
-	err := row.Scan(&i.ID, &i.Name, &i.Version)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Version,
+		&i.ParentID,
+	)
 	return i, err
 }
 
@@ -142,18 +189,23 @@ func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 }
 
 const getCollection = `-- name: GetCollection :one
-SELECT id, name, version FROM collections WHERE id=?
+SELECT id, name, version, parent_id FROM collections WHERE id=?
 `
 
 func (q *Queries) GetCollection(ctx context.Context, id int64) (Collection, error) {
 	row := q.db.QueryRowContext(ctx, getCollection, id)
 	var i Collection
-	err := row.Scan(&i.ID, &i.Name, &i.Version)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Version,
+		&i.ParentID,
+	)
 	return i, err
 }
 
 const getCollectionSummary = `-- name: GetCollectionSummary :one
-SELECT c.id, c.name, c.version,(SELECT COUNT(*) FROM items i WHERE i.collection_id=c.id AND i.state='ready') AS item_count,
+SELECT c.id, c.name, c.version, c.parent_id,(SELECT COUNT(*) FROM items i WHERE i.collection_id=c.id AND i.state='ready') AS item_count,
  (SELECT a.id FROM items oldest LEFT JOIN assets a ON a.item_id=oldest.id
     AND a.role='poster' AND a.state IN ('verified','published')
   WHERE oldest.collection_id=c.id AND oldest.state='ready'
@@ -165,6 +217,7 @@ type GetCollectionSummaryRow struct {
 	ID           int64
 	Name         string
 	Version      int64
+	ParentID     sql.NullInt64
 	ItemCount    int64
 	CoverAssetID sql.NullString
 }
@@ -176,6 +229,7 @@ func (q *Queries) GetCollectionSummary(ctx context.Context, id int64) (GetCollec
 		&i.ID,
 		&i.Name,
 		&i.Version,
+		&i.ParentID,
 		&i.ItemCount,
 		&i.CoverAssetID,
 	)
@@ -265,7 +319,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 }
 
 const listCollections = `-- name: ListCollections :many
-SELECT c.id, c.name, c.version,COUNT(i.id) AS item_count,
+SELECT c.id, c.name, c.version, c.parent_id,COUNT(i.id) AS item_count,
  (SELECT a.id FROM items oldest LEFT JOIN assets a ON a.item_id=oldest.id
     AND a.role='poster' AND a.state IN ('verified','published')
   WHERE oldest.collection_id=c.id AND oldest.state='ready'
@@ -278,6 +332,7 @@ type ListCollectionsRow struct {
 	ID           int64
 	Name         string
 	Version      int64
+	ParentID     sql.NullInt64
 	ItemCount    int64
 	CoverAssetID sql.NullString
 }
@@ -295,6 +350,7 @@ func (q *Queries) ListCollections(ctx context.Context) ([]ListCollectionsRow, er
 			&i.ID,
 			&i.Name,
 			&i.Version,
+			&i.ParentID,
 			&i.ItemCount,
 			&i.CoverAssetID,
 		); err != nil {
@@ -338,21 +394,19 @@ func (q *Queries) ListTags(ctx context.Context) ([]Tag, error) {
 	return items, nil
 }
 
-const renameCollection = `-- name: RenameCollection :one
-UPDATE collections SET name=?,version=version+1 WHERE id=? AND version=? RETURNING id, name, version
+const promoteCollectionChildren = `-- name: PromoteCollectionChildren :exec
+UPDATE collections SET parent_id=?1,version=version+1
+WHERE parent_id=?2
 `
 
-type RenameCollectionParams struct {
-	Name    string
-	ID      int64
-	Version int64
+type PromoteCollectionChildrenParams struct {
+	Destination sql.NullInt64
+	RemovedID   sql.NullInt64
 }
 
-func (q *Queries) RenameCollection(ctx context.Context, arg RenameCollectionParams) (Collection, error) {
-	row := q.db.QueryRowContext(ctx, renameCollection, arg.Name, arg.ID, arg.Version)
-	var i Collection
-	err := row.Scan(&i.ID, &i.Name, &i.Version)
-	return i, err
+func (q *Queries) PromoteCollectionChildren(ctx context.Context, arg PromoteCollectionChildrenParams) error {
+	_, err := q.db.ExecContext(ctx, promoteCollectionChildren, arg.Destination, arg.RemovedID)
+	return err
 }
 
 const renameTag = `-- name: RenameTag :one
@@ -410,6 +464,34 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 		&i.MediaKind,
 		&i.ValidationState,
 		&i.Version,
+	)
+	return i, err
+}
+
+const updateCollection = `-- name: UpdateCollection :one
+UPDATE collections SET name=?,parent_id=?,version=version+1 WHERE id=? AND version=? RETURNING id, name, version, parent_id
+`
+
+type UpdateCollectionParams struct {
+	Name     string
+	ParentID sql.NullInt64
+	ID       int64
+	Version  int64
+}
+
+func (q *Queries) UpdateCollection(ctx context.Context, arg UpdateCollectionParams) (Collection, error) {
+	row := q.db.QueryRowContext(ctx, updateCollection,
+		arg.Name,
+		arg.ParentID,
+		arg.ID,
+		arg.Version,
+	)
+	var i Collection
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Version,
+		&i.ParentID,
 	)
 	return i, err
 }

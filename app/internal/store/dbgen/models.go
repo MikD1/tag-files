@@ -56,9 +56,10 @@ type CleanupReceipt struct {
 }
 
 type Collection struct {
-	ID      int64
-	Name    string
-	Version int64
+	ID       int64
+	Name     string
+	Version  int64
+	ParentID sql.NullInt64
 }
 
 type DeletionAsset struct {

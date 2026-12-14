@@ -65,9 +65,19 @@ erDiagram
 
 ## Plan
 
-- [ ] Define nullable parents and separate command inputs in OpenAPI.
-- [ ] Migrate schema 9 and implement atomic moves, deletion and replay with Go coverage.
+- [x] Define nullable parents and separate command inputs in OpenAPI.
+- [x] Migrate schema 9 and implement atomic moves, deletion and replay with Go coverage.
 - [ ] Add paths, parent selection, browsing and browser coverage.
 - [ ] Document hierarchy and deletion, run project and browser checks, review and resolve findings.
 
 ## Log
+
+- Keep the existing PATCH operation name and allow a move with just parentId.
+  This preserves name-only callers. Generated clients need the new input types.
+- Keep the existing component views. The parent relationship belongs to the
+  SQLite data model and introduces no runtime component or dependency.
+- Backfill parentId on pre-upgrade collection creation receipts to keep their
+  original response valid under the new contract. This rewrites matching JSON
+  while preserving the original name, version and command identity.
+- A disposable API probe built 1,200 levels and rejected a move under the last
+  descendant. Two simultaneous opposite moves returned one success and one 422.

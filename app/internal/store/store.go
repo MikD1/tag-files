@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	SchemaVersion     = 9
+	SchemaVersion     = 10
 	FormatVersion     = 1
 	ReaderConnections = 4
 )

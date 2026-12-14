@@ -27,6 +27,7 @@ type Querier interface {
 	ClearCollectionUploads(ctx context.Context, collectionID sql.NullInt64) error
 	ClearItemTags(ctx context.Context, itemID int64) error
 	CloseUploadAdmission(ctx context.Context, id string) error
+	CollectionAncestry(ctx context.Context, id int64) ([]CollectionAncestryRow, error)
 	ConfirmUploadPart(ctx context.Context, arg ConfirmUploadPartParams) error
 	CountDeletionAssets(ctx context.Context, receiptID string) (int64, error)
 	CountDeletionDependencies(ctx context.Context, arg CountDeletionDependenciesParams) (int64, error)
@@ -41,7 +42,7 @@ type Querier interface {
 	CountWritesForKey(ctx context.Context, objectKey string) (int64, error)
 	CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error)
 	CreateCleanupReceipt(ctx context.Context, arg CreateCleanupReceiptParams) (CleanupReceipt, error)
-	CreateCollection(ctx context.Context, name string) (Collection, error)
+	CreateCollection(ctx context.Context, arg CreateCollectionParams) (Collection, error)
 	CreateDeletionReceipt(ctx context.Context, arg CreateDeletionReceiptParams) (CleanupReceipt, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateNavigationContext(ctx context.Context, arg CreateNavigationContextParams) error
@@ -128,13 +129,13 @@ type Querier interface {
 	MarkPrimaryVerified(ctx context.Context, id string) error
 	MarkUploadProcessing(ctx context.Context, id string) error
 	PendingTargetOperations(ctx context.Context, arg PendingTargetOperationsParams) ([]OperationResult, error)
+	PromoteCollectionChildren(ctx context.Context, arg PromoteCollectionChildrenParams) error
 	PruneNavigationContexts(ctx context.Context, expiresAt string) (int64, error)
 	PruneOperations(ctx context.Context, expiresAt string) (int64, error)
 	QueueVerifiedUpload(ctx context.Context, arg QueueVerifiedUploadParams) error
 	RecordDeletionEpoch(ctx context.Context, arg RecordDeletionEpochParams) (int64, error)
 	RecordUploadProgress(ctx context.Context, arg RecordUploadProgressParams) (int64, error)
 	ReleaseLeasedJob(ctx context.Context, arg ReleaseLeasedJobParams) (int64, error)
-	RenameCollection(ctx context.Context, arg RenameCollectionParams) (Collection, error)
 	RenameTag(ctx context.Context, arg RenameTagParams) (Tag, error)
 	ReopenUploadAdmission(ctx context.Context, id string) error
 	ResetInterruptedJob(ctx context.Context, arg ResetInterruptedJobParams) (int64, error)
@@ -149,6 +150,7 @@ type Querier interface {
 	SnapshotDeletionIncoming(ctx context.Context, arg SnapshotDeletionIncomingParams) error
 	TombstoneItem(ctx context.Context, arg TombstoneItemParams) (int64, error)
 	UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error)
+	UpdateCollection(ctx context.Context, arg UpdateCollectionParams) (Collection, error)
 }
 
 var _ Querier = (*Queries)(nil)

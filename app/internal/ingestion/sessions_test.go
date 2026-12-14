@@ -49,7 +49,7 @@ func TestCreatePersistsWholeBatchIdentityAndCollectionBeforeAnyStorage(t *testin
 	var collectionID int64
 	var batch Batch
 	transaction(t, s, func(tx *sql.Tx) error {
-		collection, err := dbgen.New(tx).CreateCollection(testContext, "new uploads")
+		collection, err := dbgen.New(tx).CreateCollection(testContext, dbgen.CreateCollectionParams{Name: "new uploads"})
 		if err != nil {
 			return err
 		}

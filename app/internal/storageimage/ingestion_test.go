@@ -418,7 +418,7 @@ func TestIngestionOwnedImageVerifiedPrimaryReadyCleanupAndRestart(t *testing.T) 
 	var batch ingestion.Batch
 	var collectionID int64
 	if err := db.Write(ctx, func(tx *sql.Tx) error {
-		collection, err := dbgen.New(tx).CreateCollection(ctx, "native publish")
+		collection, err := dbgen.New(tx).CreateCollection(ctx, dbgen.CreateCollectionParams{Name: "native publish"})
 		if err != nil {
 			return err
 		}
