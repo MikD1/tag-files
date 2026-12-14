@@ -205,13 +205,20 @@ func (q *Queries) GetCollection(ctx context.Context, id int64) (Collection, erro
 }
 
 const getCollectionSummary = `-- name: GetCollectionSummary :one
-SELECT c.id, c.name, c.version, c.parent_id,(SELECT COUNT(*) FROM items i WHERE i.collection_id=c.id AND i.state='ready') AS item_count,
+SELECT c.id, c.name, c.version, c.parent_id,(SELECT COUNT(*) FROM items i WHERE i.collection_id=c.id AND i.state='ready'
+    AND (i.media_kind=?1 OR ?1 IS NULL)) AS item_count,
  (SELECT a.id FROM items oldest LEFT JOIN assets a ON a.item_id=oldest.id
     AND a.role='poster' AND a.state IN ('verified','published')
   WHERE oldest.collection_id=c.id AND oldest.state='ready'
+    AND (oldest.media_kind=?1 OR ?1 IS NULL)
   ORDER BY oldest.uploaded_at_utc,oldest.id LIMIT 1) AS cover_asset_id
-FROM collections c WHERE c.id=?
+FROM collections c WHERE c.id=?2
 `
+
+type GetCollectionSummaryParams struct {
+	Kind sql.NullString
+	ID   int64
+}
 
 type GetCollectionSummaryRow struct {
 	ID           int64
@@ -222,8 +229,8 @@ type GetCollectionSummaryRow struct {
 	CoverAssetID sql.NullString
 }
 
-func (q *Queries) GetCollectionSummary(ctx context.Context, id int64) (GetCollectionSummaryRow, error) {
-	row := q.db.QueryRowContext(ctx, getCollectionSummary, id)
+func (q *Queries) GetCollectionSummary(ctx context.Context, arg GetCollectionSummaryParams) (GetCollectionSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getCollectionSummary, arg.Kind, arg.ID)
 	var i GetCollectionSummaryRow
 	err := row.Scan(
 		&i.ID,

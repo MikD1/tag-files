@@ -78,6 +78,16 @@ func normalize(o ListOptions) (ListOptions, error) {
 	return o, nil
 }
 
+func readyFilter(kind *domain.MediaKind) (string, []any, error) {
+	if kind == nil {
+		return "i.state='ready'", nil, nil
+	}
+	if err := kind.Validate(); err != nil {
+		return "", nil, err
+	}
+	return "i.state='ready' AND i.media_kind=?", []any{string(*kind)}, nil
+}
+
 func predicate(ctx context.Context, q *dbgen.Queries, f Filter) (string, []any, error) {
 	var ast *search.Expr
 	var err error
@@ -123,18 +133,16 @@ func predicate(ctx context.Context, q *dbgen.Queries, f Filter) (string, []any, 
 			return "", nil, err
 		}
 	}
-	filter, args, err := search.Compile(ast)
+	tags, tagArgs, err := search.Compile(ast)
 	if err != nil {
 		return "", nil, err
 	}
-	filter = "i.state='ready' AND (" + filter + ")"
-	if kind != nil {
-		if err := kind.Validate(); err != nil {
-			return "", nil, err
-		}
-		filter += " AND i.media_kind=?"
-		args = append(args, string(*kind))
+	filter, args, err := readyFilter(kind)
+	if err != nil {
+		return "", nil, err
 	}
+	filter += " AND (" + tags + ")"
+	args = append(args, tagArgs...)
 	if f.CollectionID != nil {
 		if err := domain.ValidateID(*f.CollectionID); err != nil {
 			return "", nil, err
@@ -184,39 +192,48 @@ func selectPage(ctx context.Context, tx *sql.Tx, filter string, args []any, o Li
 		return p, nil
 	}
 	query := `SELECT i.id FROM items i WHERE ` + filter + ` ORDER BY ` + sortSQL[o.Sort]
+	ids, err := pageIDs(ctx, tx, query, args, o)
+	if err != nil {
+		return p, err
+	}
+	err = p.loadItems(ctx, dbgen.New(tx), ids)
+	return p, err
+}
+
+func pageIDs(ctx context.Context, tx *sql.Tx, query string, args []any, o ListOptions) ([]int64, error) {
 	queryArgs := append([]any(nil), args...)
 	offset := (o.Page - 1) * o.PageSize
 	if o.Sort != Random {
 		query += " LIMIT ? OFFSET ?"
 		queryArgs = append(queryArgs, o.PageSize, offset)
 	}
-	rows, err := tx.QueryContext(ctx, query, queryArgs...)
+	ids, err := readIDs(ctx, tx, query, queryArgs...)
 	if err != nil {
-		return p, err
-	}
-	ids := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return p, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return p, err
-	}
-	if err := rows.Close(); err != nil {
-		return p, err
+		return nil, err
 	}
 	if o.Sort == Random {
 		orderRandom(ids, o.Seed)
 		ids = ids[offset:]
 		ids = ids[:min(o.PageSize, len(ids))]
 	}
-	err = p.loadItems(ctx, dbgen.New(tx), ids)
-	return p, err
+	return ids, nil
+}
+
+func readIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (p *Page) loadItems(ctx context.Context, q *dbgen.Queries, ids []int64) error {
@@ -263,21 +280,13 @@ func Snapshot(ctx context.Context, tx *sql.Tx, options ListOptions, limit int) (
 	if err != nil {
 		return nil, "", err
 	}
+	return snapshotIDs(ctx, tx, filter, args, o, limit)
+}
+
+func snapshotIDs(ctx context.Context, tx *sql.Tx, filter string, args []any, o ListOptions, limit int) ([]int64, string, error) {
 	args = append(args, limit+1)
-	rows, err := tx.QueryContext(ctx, `SELECT i.id FROM items i WHERE `+filter+` ORDER BY `+sortSQL[o.Sort]+` LIMIT ?`, args...)
+	ids, err := readIDs(ctx, tx, `SELECT i.id FROM items i WHERE `+filter+` ORDER BY `+sortSQL[o.Sort]+` LIMIT ?`, args...)
 	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	ids := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, "", err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
 	if err := checkSnapshotSize(len(ids), limit); err != nil {

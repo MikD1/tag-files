@@ -65,7 +65,7 @@ flowchart LR
 ## Plan
 
 - [x] Define a typed Library page and navigation source and regenerate clients.
-- [ ] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
+- [x] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
 - [ ] Integrate both views, Back, selection and cache updates with browser coverage.
 - [x] Adapt first-use checks and document results and navigation.
 - [ ] Run project and browser checks, review against the Spec and resolve findings.
@@ -79,3 +79,8 @@ flowchart LR
 - Keep the first-use file checks and compute the expected card IDs and oldest
   posters independently in the growth fixture. Both shapes use the original
   rendering deadline.
+- Use negative internal keys for collections, safe because every stored ID is
+  positive. Random scores each key once. Viewer snapshots can filter out
+  collection keys before sorting because removing them preserves relative order.
+- Compared API results for all seven orders with four media filters, including
+  an empty result, against the independently grouped file order.

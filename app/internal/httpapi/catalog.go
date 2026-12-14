@@ -21,6 +21,22 @@ func (s *server) ListHistory(ctx context.Context, r api.ListHistoryRequestObject
 	return itemPageResponse(page, err)
 }
 
+func (s *server) ListLibrary(ctx context.Context, r api.ListLibraryRequestObject) (api.ListLibraryResponseObject, error) {
+	p := r.Params
+	page, err := catalog.Library(ctx, s.s.Reader(), catalog.ListOptions{
+		Filter: filter(nil, p.Kind, nil, nil), Sort: catalog.Sort(value(p.Sort)),
+		Page: value(p.Page), PageSize: value(p.PageSize), Seed: value(p.Seed),
+	})
+	if err != nil {
+		return nil, err
+	}
+	dto, err := libraryPageDTO(page)
+	if err != nil {
+		return nil, err
+	}
+	return jsonResult(200, dto, 0)
+}
+
 func (s *server) ListItems(ctx context.Context, r api.ListItemsRequestObject) (api.ListItemsResponseObject, error) {
 	p := r.Params
 	if p.CategoryId != nil && (p.Q != nil || p.Kind != nil) {

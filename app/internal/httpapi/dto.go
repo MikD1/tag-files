@@ -108,6 +108,40 @@ func pageDTO(page catalog.Page) (api.ItemPage, error) {
 	}
 	return result, nil
 }
+
+func libraryPageDTO(page catalog.LibraryPage) (api.LibraryPage, error) {
+	result := api.LibraryPage{
+		Entries: make([]api.LibraryEntry, len(page.Entries)), Page: page.Page, PageSize: page.PageSize,
+		TotalResults: page.TotalResults, TotalPages: page.TotalPages,
+	}
+	if page.Seed != "" {
+		result.Seed = &page.Seed
+	}
+	for i, entry := range page.Entries {
+		if c := entry.Collection; c != nil {
+			if err := domain.ValidateID(c.ID); err != nil {
+				return result, fmt.Errorf("invalid stored collection ID")
+			}
+			collection := api.LibraryCollection{Id: c.ID, Name: c.Name, ItemCount: int(c.ItemCount)}
+			if c.CoverAssetID.Valid {
+				collection.CoverUrl = ptr("/media/" + c.CoverAssetID.String)
+			}
+			if err := result.Entries[i].FromLibraryCollectionEntry(api.LibraryCollectionEntry{Type: api.LibraryCollectionEntryTypeCollection, Collection: collection}); err != nil {
+				return result, err
+			}
+		} else {
+			item, err := itemDTO(*entry.Item)
+			if err != nil {
+				return result, err
+			}
+			if err := result.Entries[i].FromLibraryItemEntry(api.LibraryItemEntry{Type: api.LibraryItemEntryTypeItem, Item: item}); err != nil {
+				return result, err
+			}
+		}
+	}
+	return result, nil
+}
+
 func categoryDTO(ctx context.Context, q *dbgen.Queries, row dbgen.Category) (api.Category, error) {
 	if err := domain.ValidateID(row.ID); err != nil {
 		return api.Category{}, fmt.Errorf("invalid stored category ID")
@@ -151,7 +185,7 @@ func categoryDTO(ctx context.Context, q *dbgen.Queries, row dbgen.Category) (api
 	return result, nil
 }
 func collectionDTO(ctx context.Context, q *dbgen.Queries, id int64) (api.Collection, error) {
-	row, err := q.GetCollectionSummary(ctx, id)
+	row, err := q.GetCollectionSummary(ctx, dbgen.GetCollectionSummaryParams{ID: id})
 	if err != nil {
 		return api.Collection{}, err
 	}

@@ -168,6 +168,11 @@ func TestNavigationRejectsUnsafeOrUnboundedInput(t *testing.T) {
 		{Origin: "https://example.com/library"}, {Origin: "//example.com/library"}, {Origin: "/\\evil"}, {Origin: "/%2fexample.com"}, {Origin: "javascript:evil"},
 		{Origin: "/library", OrderedIDs: &huge}, {Origin: "/library", OrderedIDs: &duplicate}, {Origin: "/library", OrderedIDs: &missing},
 		{Origin: "/library", OrderedIDs: &explicit, Options: catalog.ListOptions{Filter: catalog.Filter{Query: &query}}},
+		{Origin: "/library", Source: "library", OrderedIDs: &explicit},
+		{Origin: "/library", Source: "library", AnchorID: &explicit[0]},
+		{Origin: "/library", Source: "library", Options: catalog.ListOptions{Filter: catalog.Filter{Query: &query}}},
+		{Origin: "/library", Source: "library", Options: catalog.ListOptions{Filter: catalog.Filter{CollectionID: &explicit[0]}}},
+		{Origin: "/library", Source: "library", Options: catalog.ListOptions{Filter: catalog.Filter{CategoryID: &explicit[0]}}},
 	} {
 		if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := Create(ctx, tx, in, now); return err }); err == nil {
 			t.Fatalf("invalid navigation accepted %+v", in)
@@ -214,5 +219,77 @@ func TestDisplayedHistoryPageSkipsStaleRowsAndKeepsTheDisplayedOrder(t *testing.
 		if err := s.Write(ctx, func(tx *sql.Tx) error { _, err := Create(ctx, tx, invalid, now); return err }); err == nil {
 			t.Fatalf("accepted invalid snapshot %+v", invalid)
 		}
+	}
+}
+
+func TestLibraryNavigationUsesOnlyStandaloneItemsAcrossPages(t *testing.T) {
+	s, _ := fixture(t)
+	now := time.Now()
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO collections(id,name) VALUES(1,'Trip');
+			UPDATE items SET collection_id=1 WHERE id IN (2,4);
+			UPDATE items SET view_count=6-id, duration_ticks=id%2;
+			UPDATE items SET media_kind='Video' WHERE id IN (2,3)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sort := range []catalog.Sort{catalog.UploadedDesc, catalog.UploadedAsc, catalog.VideoDurationDesc, catalog.VideoDurationAsc, catalog.ViewCountDesc, catalog.ViewCountAsc, catalog.Random} {
+		opts := catalog.ListOptions{Sort: sort, PageSize: 2}
+		var ids []int64
+		for i := 1; i <= 2; i++ {
+			opts.Page = i
+			p, err := catalog.Library(ctx, s.Reader(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts.Seed = p.Seed
+			for _, entry := range p.Entries {
+				if entry.Item != nil {
+					ids = append(ids, entry.Item.ID)
+				}
+			}
+		}
+		if len(ids) != 3 {
+			t.Fatalf("expected three standalone items in %s, got %v", sort, ids)
+		}
+		created := create(t, s, Input{Origin: "/library?page=2", Source: "library", Options: opts}, now)
+		n, err := Get(ctx, s.Reader(), created.ID, ids[1], now)
+		if err != nil || n.Total != 3 || n.PreviousID == nil || *n.PreviousID != ids[0] || n.NextID == nil || *n.NextID != ids[2] || n.Origin.Seed != opts.Seed {
+			t.Fatalf("%s: expected %v, got %+v, %v", sort, ids, n, err)
+		}
+	}
+	kind := domain.Image
+	opts := catalog.ListOptions{Filter: catalog.Filter{Kind: &kind}}
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		ids, _, err := catalog.SnapshotLibrary(ctx, tx, opts, 2)
+		if err != nil || !reflect.DeepEqual(ids, []int64{5, 1}) {
+			t.Fatalf("members counted against navigation limit: %v, %v", ids, err)
+		}
+		if ids, _, err := catalog.SnapshotLibrary(ctx, tx, opts, 1); err == nil || ids != nil {
+			t.Fatalf("standalone navigation truncated: %v, %v", ids, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	created := create(t, s, Input{Origin: "/library?photos=1", Source: "library", Options: opts}, now)
+	collectionID := int64(1)
+	members := create(t, s, Input{Origin: "/library?collectionId=1", Options: catalog.ListOptions{Filter: catalog.Filter{CollectionID: &collectionID}}}, now)
+	if n, err := Get(ctx, s.Reader(), members.ID, 4, now); err != nil || n.Total != 2 || n.NextID == nil || *n.NextID != 2 {
+		t.Fatalf("direct member navigation: %+v, %v", n, err)
+	}
+	if err := s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE items SET state='deleting' WHERE id=5;
+			UPDATE items SET collection_id=NULL WHERE id=4`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Get(ctx, s.Reader(), created.ID, 1, now); err != nil || n.Total != 1 || n.PreviousID != nil || n.NextID != nil {
+		t.Fatalf("snapshot changed after deletion or move: %+v, %v", n, err)
+	}
+	if n, err := Get(ctx, s.Reader(), created.ID, 1, now.Add(Lifetime)); err != nil || !n.Expired {
+		t.Fatalf("expired library snapshot: %+v, %v", n, err)
 	}
 }

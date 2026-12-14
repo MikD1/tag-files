@@ -67,14 +67,19 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 	f := opts.Filter
 	origin := Origin{Route: in.Origin, Query: f.Query, Kind: f.Kind, CategoryID: f.CategoryID, CollectionID: f.CollectionID, Sort: opts.Sort, Seed: opts.Seed}
 	q := dbgen.New(tx)
-	if in.Source != "" {
-		if in.Source != "history" {
-			return Created{}, domain.Invalid("source", "Unknown navigation source")
+	switch in.Source {
+	case "":
+	case "library":
+		if in.OrderedIDs != nil {
+			return Created{}, domain.Invalid("orderedIds", "Grouped library navigation uses the catalog order")
 		}
+	case "history":
 		if in.Options != (catalog.ListOptions{}) {
 			return Created{}, domain.Invalid("source", "History has a fixed selection and order")
 		}
 		origin.Sort = "LastViewedDesc"
+	default:
+		return Created{}, domain.Invalid("source", "Unknown navigation source")
 	}
 	if in.AnchorID != nil && (in.Source != "history" || in.OrderedIDs != nil) {
 		return Created{}, domain.Invalid("anchorId", "Use an anchor only with a full history source")
@@ -91,6 +96,11 @@ func Create(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Created, 
 		}
 	case in.Source == "history":
 		ids, err = catalog.SnapshotHistory(ctx, tx, MaxItems, in.AnchorID)
+		if err != nil {
+			return Created{}, err
+		}
+	case in.Source == "library":
+		ids, origin.Seed, err = catalog.SnapshotLibrary(ctx, tx, opts, MaxItems)
 		if err != nil {
 			return Created{}, err
 		}

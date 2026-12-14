@@ -80,7 +80,7 @@ type Querier interface {
 	GetCleanupJob(ctx context.Context, dedupeKey string) (Job, error)
 	GetCleanupReceipt(ctx context.Context, id string) (CleanupReceipt, error)
 	GetCollection(ctx context.Context, id int64) (Collection, error)
-	GetCollectionSummary(ctx context.Context, id int64) (GetCollectionSummaryRow, error)
+	GetCollectionSummary(ctx context.Context, arg GetCollectionSummaryParams) (GetCollectionSummaryRow, error)
 	GetDeletionAsset(ctx context.Context, arg GetDeletionAssetParams) (DeletionAsset, error)
 	GetDeletionItem(ctx context.Context, id int64) (Item, error)
 	GetDeletionJob(ctx context.Context, dedupeKey string) (Job, error)
