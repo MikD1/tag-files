@@ -1,5 +1,5 @@
 ---
-status: todo  # todo | done | dropped
+status: done  # todo | done | dropped
 priority: p2  # p1 (high) | p2 | p3 (low)
 created: 2026-12-14
 ---
@@ -21,6 +21,12 @@ have no collection. Open a card to browse that collection.
 - Opening a collection enters it. Viewer arrows browse individual files in the current results and skip collection cards.
 
 ## Outcome
+
+The Library now pages one result per matching direct collection and one per
+standalone item. Type filters, ordering and viewer navigation follow that
+selection. Searches, categories and open collections retain file results.
+Distinct signed keys keep seeded order independent of collection size.
+No new schema, settings or follow-up tasks.
 
 ---
 
@@ -68,7 +74,7 @@ flowchart LR
 - [x] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
 - [x] Integrate both views, Back, selection and cache updates with browser coverage.
 - [x] Adapt first-use checks and document results and navigation.
-- [ ] Run project and browser checks, review against the Spec and resolve findings.
+- [x] Run project and browser checks, review against the Spec and resolve findings.
 
 ## Log
 
@@ -89,3 +95,6 @@ flowchart LR
   a route's first read, retry that read so it cannot hide new media.
 - The first browser run overlapped a Vite rebuild. Its trace shows a 404 for
   the SPA document during replacement. Run scripts/check before Playwright.
+- Passed scripts/check and the sequential rerun of all 72 browser tests.
+  The Docker upload and restart suite passed. Both browsers passed the
+  10,000-file first-use check with five samples per warm scenario.
