@@ -67,7 +67,15 @@ flowchart LR
 - [x] Define a typed Library page and navigation source and regenerate clients.
 - [ ] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
 - [ ] Integrate both views, Back, selection and cache updates with browser coverage.
-- [ ] Adapt first-use checks and document results and navigation.
+- [x] Adapt first-use checks and document results and navigation.
 - [ ] Run project and browser checks, review against the Spec and resolve findings.
 
 ## Log
+
+- Branch from completed gxug (97e89f5) so the hierarchy travels with this
+  change and the folder import stays independent.
+- Return a tagged union and totalResults on a dedicated read to keep item
+  counts and existing clients stable. This requires separate cache keys.
+- Keep the first-use file checks and compute the expected card IDs and oldest
+  posters independently in the growth fixture. Both shapes use the original
+  rendering deadline.

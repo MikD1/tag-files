@@ -98,7 +98,7 @@ def main():
         # Verify both same-origin roles for every independently expected first
         # page before creating any browser timer; no fake media can satisfy it.
         fixture = json.loads((work / "fixture.json").read_text())
-        preflight_ids = sorted({item for scenario in fixture["scenarios"] for item in scenario["expectedIDs"]})
+        preflight_ids = sorted({item for scenario in fixture["scenarios"] for item in scenario["expectedIDs"] + scenario.get("coverIDs", [])})
         for item in preflight_ids:
             for role, name in ((1, "primary"), (2, "poster")):
                 with urllib.request.urlopen(origin + f"/media/00000000-0000-4000-800{role}-{item:012d}", timeout=15) as response:

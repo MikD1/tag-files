@@ -27,8 +27,10 @@ test('built app uploads through worker/XHR/S3 and freezes metadata while saving'
  const item=items.items.find(row=>!before.items.some(old=>old.id===row.id))!;
  expect(item.contentUrl).toBeTruthy();expect(item.description).toBeNull();
  expect(workers).toBeGreaterThan(0);expect(parts).toBe(1);expect(lostReceipt).toBe(browserName==='chromium');expect(consoleErrors).toEqual([]);
- await expect(page.locator('.media-card')).toHaveCount(items.totalItems);
- const image=page.locator('.media-card img').first();await expect(image).toBeVisible();
+ const library=await (await request.get('/api/v1/library')).json() as Schema<'LibraryPage'>;
+ expect(library.totalResults).toBe(new Set(items.items.map(i=>i.collectionId===null?`item:${i.id}`:`collection:${i.collectionId}`)).size);
+ await expect(page.locator('.media-grid a[data-item-id], .media-grid a[data-collection-id]')).toHaveCount(library.totalResults);
+ const image=page.locator(`a[data-item-id="${item.id}"] img`);await expect(image).toBeVisible();
  await expect.poll(()=>image.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  const head=await request.head(item.contentUrl!);expect(head.status()).toBe(200);expect(Number(head.headers()['content-length'])).toBeGreaterThan(32);
  const partial=await request.get(item.contentUrl!,{headers:{Range:'bytes=0-31'}});expect(partial.status()).toBe(206);expect((await partial.body()).length).toBe(32);
@@ -44,7 +46,7 @@ test('built app uploads through worker/XHR/S3 and freezes metadata while saving'
  // External fixture writes precede a fresh SPA cache, as normal UI writes would invalidate it.
  await page.goto('/library');
  await page.getByRole('button',{name:'List view'}).click();
- const row=page.locator('tbody tr').first();await row.hover();
+ const row=page.locator('tbody tr').filter({has:page.locator(`a[data-item-id="${item.id}"]`)});await row.hover();
  await row.getByRole('button',{name:'Edit media'}).click();
  let writes=0;let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});
  await page.route(`**/api/v1/items/${item.id}`,async route=>{
@@ -69,6 +71,9 @@ test('built app uploads through worker/XHR/S3 and freezes metadata while saving'
  await expect(page.getByRole('dialog')).toHaveCount(0);
  const updated=await (await request.get(`/api/v1/items/${item.id}`)).json() as Schema<'Item'>;
  expect(updated.tags.map(t=>t.id)).toEqual([tag.id]);expect(updated.collectionId).toBe(collection.id);
+ await expect(page.locator(`a[data-item-id="${item.id}"]`)).toHaveCount(0);
+ await page.locator(`a[data-collection-id="${collection.id}"]`).click();
+ await expect(page.locator(`a[data-item-id="${item.id}"]`)).toBeVisible();
  expect(consoleErrors).toEqual([]);
  expect(externalRequests).toEqual([]);
 });

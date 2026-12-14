@@ -114,7 +114,7 @@ their AST JSON; navigation contexts hold ordered item IDs.
 | `object_write_intents` | In-flight or uncertain S3 writes (create/complete multipart, upload part, put object) recorded before the call; immutable. |
 | `operation_results` | Replayable mutation replies keyed by `Idempotency-Key`, with request hash; kept 7 days. |
 | `operation_targets` | Links a pending result to the upload completion or job that settles it; triggers complete or fail it. |
-| `navigation_contexts` | Ordered viewer snapshot of up to 20,000 item IDs; expires after 24 h. |
+| `navigation_contexts` | Ordered viewer snapshot of up to 20,000 item IDs for 24 hours. The grouped Library source keeps only standalone IDs in card order across pages, including seeded Random. Searches, categories and open collections keep their individual matches. |
 | `library_meta` | Single row: library ID, schema and format versions, search generation counter, immutable storage pairing (storage and volume IDs). |
 
 Tag names are 1–50 Unicode letters, decimal digits or hyphens from the Basic

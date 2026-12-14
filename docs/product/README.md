@@ -10,7 +10,7 @@ UI: the content and its tags are the focus.
 
 | Route | Page |
 |---|---|
-| `/library` (`/` redirects here) | Grid or list of ready items with search, type filter and sort |
+| `/library` (`/` redirects here) | Grid or list of collections and files with search, type filter and sort |
 | `/history` | Recently viewed photos and videos |
 | `/content/:id` | Viewer for one item |
 | `/uploads` | Queue of unfinished and failed uploads |
@@ -26,13 +26,19 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
 - The URL holds the state: `q`, `photos=1`, `videos=1`, `sort`, `page`, `seed`,
   `collectionId`, `categoryId`. When a category is selected, the API filters by
   its stored query and media kind.
-- Grid and list pages show up to 300 ready items, including in search results,
-  categories and collections.
-- Sort by upload date, video duration or view count in either direction.
-  Random saves a seed in the URL so returning to results keeps their order.
+- General browsing shows standalone files and one card per collection at any
+  depth with at least one matching direct file. Photos and Videos filter the
+  files before grouping. Each card counts direct matches and uses the oldest
+  match for its cover. Open it to see the collection with the same filters and
+  sort on page one.
+- Tag searches, categories and open collections list individual files. Each
+  page holds up to 300 results in grid or list view. Choose from seven grid
+  densities. List view supports multi-select and bulk editing of 1–500 files.
+  Collection cards cannot be selected.
+- Sort by upload date, video duration or view count in either direction. A
+  collection takes the position of its first match in that order. Random
+  shuffles whole cards and saves a seed in the URL so returning keeps the order.
   A new random search or a link without a seed gets a new one.
-- Grid or list view and seven density levels. Multi-select and bulk editing
-  (1–500 items) exist in list view only.
 - View counts appear in the viewer and can be used to sort the library.
   The library has no favorites filter.
 - Search syntax and rules: [search](search.md).
@@ -96,7 +102,8 @@ Background uploads finish without interrupting the list or losing your scroll po
 
 - Opening an item from a list snapshots the list order for up to 20,000 items
   for 24 hours; previous/next follow that order and skip items that are no longer
-  ready.
+  ready. In general Library browsing the arrows skip collection cards across
+  all pages. Inside a collection they follow its direct files.
 - When you open an item from Library or History in the same tab, **Back to
   results** and browser Back both restore the original page and scroll position.
   Browsing with the arrows counts as one visit. Browser Forward reopens the

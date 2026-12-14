@@ -1,8 +1,14 @@
 import {test, expect, type Page} from '@playwright/test';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {join} from 'node:path';
+import type { Schema } from '../../src/api/client';
 
-interface Scenario {name:string;query:string;expectedIDs:number[];total:number}
+interface Scenario {
+ name:string;query:string;expectedIDs:number[];total:number;
+ collectionIDs?:number[];coverIDs?:number[];totalCollections?:number;
+}
+const cardIDs=(scenario:Scenario)=>scenario.collectionIDs??scenario.expectedIDs;
+const cardSelector='a.card-media[data-item-id], a[data-collection-id]';
 interface Sample {
  phase:'cold-context'|'warm-navigation'|'warm-search';scenario:string;index:number;
  startedAt:string;endedAt:string;timeOrigin:number;startMs:number;cardsMs:number;
@@ -14,11 +20,12 @@ interface Sample {
 // first-page cards are present and ONE intersecting thumbnail has decoded and
 // reached a subsequent rendering opportunity; it does not wait for all media.
 async function useful(page:Page, scenario:Scenario, startMs:number) {
- return page.evaluate(async ({expectedIDs,startMs})=>{
+ return page.evaluate(async ({expectedIDs,startMs,grouped,cardSelector})=>{
  let cardsMs:number|undefined;
  async function observe(){
-  const cards=Array.from(document.querySelectorAll<HTMLAnchorElement>('a.card-media[data-item-id]'));
-  const actualIDs=cards.map(card=>Number(card.dataset.itemId));
+  const cards=Array.from(document.querySelectorAll<HTMLAnchorElement>(cardSelector));
+  const idOf=(card:HTMLAnchorElement)=>Number(grouped?card.dataset.collectionId:card.dataset.itemId);
+  const actualIDs=cards.map(idOf);
   if(actualIDs.length!==expectedIDs.length||actualIDs.some((id,index)=>id!==expectedIDs[index]))return false;
   cardsMs??=performance.now();
   for(const card of cards){
@@ -31,7 +38,7 @@ async function useful(page:Page, scenario:Scenario, startMs:number) {
    // A delayed image decode must still belong to the matching visible result.
    if(!img.isConnected) return false;
    const usefulMs=performance.now();
-   return {timeOrigin:performance.timeOrigin,startMs,cardsMs,decodedMs,usefulMs,elapsedMs:usefulMs-startMs,firstDecodedID:Number(card.dataset.itemId),imageURL:img.currentSrc,actualIDs};
+   return {timeOrigin:performance.timeOrigin,startMs,cardsMs,decodedMs,usefulMs,elapsedMs:usefulMs-startMs,firstDecodedID:idOf(card),imageURL:img.currentSrc,actualIDs};
   }
   return false;
  }
@@ -41,7 +48,7 @@ async function useful(page:Page, scenario:Scenario, startMs:number) {
   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
  }
  throw new Error('No matching useful cards and decoded visible thumbnail within10s');
- },{expectedIDs:scenario.expectedIDs,startMs});
+ },{expectedIDs:cardIDs(scenario),grouped:!!scenario.collectionIDs,startMs,cardSelector});
 }
 
 function distribution(samples:Sample[]){
@@ -56,7 +63,7 @@ test('growth catalog first useful rendering through the actual app and private S
  const samples:Sample[]=[],errors:string[]=[];
  const n=Number(process.env.TAG_FILES_BROWSER_PERFORMANCE_SAMPLES??20);
  expect(Number.isInteger(n)&&n>=5&&n<=100).toBe(true);
- expect(new Set(fixture.scenarios.map(scenario=>JSON.stringify(scenario.expectedIDs))).size).toBe(fixture.scenarios.length);
+ expect(new Set(fixture.scenarios.map(scenario=>JSON.stringify(cardIDs(scenario)))).size).toBe(fixture.scenarios.length);
  page.on('pageerror',error=>errors.push(error.message));
  page.on('response',response=>{if(response.status()>=400)errors.push(`HTTP${response.status()} ${response.url()}`);});
  page.on('requestfailed',request=>{if(request.failure()?.errorText!=='net::ERR_ABORTED'&&request.failure()?.errorText!=='cancelled')errors.push(`${request.failure()?.errorText} ${request.url()}`);});
@@ -65,12 +72,21 @@ test('growth catalog first useful rendering through the actual app and private S
   const response=await request.get('/api/v1/items',{params:{q:scenario.query,sort:'UploadedDesc',page:1,pageSize:300}});
   expect(response.ok()).toBe(true);
   const body=await response.json();expect(body.items.map((item:{id:number})=>item.id)).toEqual(scenario.expectedIDs);expect(body.totalItems).toBe(scenario.total);
+  if(!scenario.query){
+   const grouped=await request.get('/api/v1/library',{params:{sort:'UploadedDesc',page:1,pageSize:300}});
+   expect(grouped.ok()).toBe(true);
+   const library=await grouped.json() as Schema<'LibraryPage'>;
+   expect(library.totalResults).toBe(scenario.totalCollections);
+   const cards=library.entries.map(entry=>entry.type==='collection'?entry.collection:null);
+   expect(cards.map(card=>card?.id)).toEqual(scenario.collectionIDs);
+   expect(cards.map(card=>card?.coverUrl)).toEqual(scenario.coverIDs?.map(id=>`/media/00000000-0000-4000-8002-${String(id).padStart(12,'0')}`));
+  }
  }
  async function navigation(scenario:Scenario,phase:Sample['phase'],index:number){
   const startedAt=new Date().toISOString();
   await page.goto(`/library${scenario.query?'?'+new URLSearchParams({q:scenario.query}):''}`,{waitUntil:'commit'});
   const result=await useful(page,scenario,0);
-  samples.push({...result,phase,scenario:scenario.name,index,startedAt,endedAt:new Date().toISOString(),expectedIDs:scenario.expectedIDs});
+  samples.push({...result,phase,scenario:scenario.name,index,startedAt,endedAt:new Date().toISOString(),expectedIDs:cardIDs(scenario)});
  }
  function save(){
   mkdirSync(output,{recursive:true});
@@ -88,14 +104,15 @@ test('growth catalog first useful rendering through the actual app and private S
   // Exercise actual search submission in the same warmed SPA session, including
   // its normal Query cache. Filling the field is preparation; Enter starts timing.
   for(let index=0;index<n;index++)for(const scenario of fixture.scenarios){
-   expect(await page.locator('a.card-media[data-item-id]').evaluateAll(cards=>cards.map(card=>Number((card as HTMLElement).dataset.itemId)))).not.toEqual(scenario.expectedIDs);
+   expect(await page.locator(cardSelector).evaluateAll((cards,grouped)=>cards.map(card=>Number(
+    (card as HTMLElement).dataset[grouped?'collectionId':'itemId'])),!!scenario.collectionIDs)).not.toEqual(cardIDs(scenario));
    await page.getByRole('textbox',{name:'Search by tags'}).fill(scenario.query);
    const startedAt=new Date().toISOString();
    const startMs=await page.evaluate(()=>performance.now());
    await page.getByRole('textbox',{name:'Search by tags'}).press('Enter');
    await page.waitForURL(url=>(url.searchParams.get('q')??'')===scenario.query);
    const result=await useful(page,scenario,startMs);
-   samples.push({...result,phase:'warm-search',scenario:scenario.name,index,startedAt,endedAt:new Date().toISOString(),expectedIDs:scenario.expectedIDs});
+   samples.push({...result,phase:'warm-search',scenario:scenario.name,index,startedAt,endedAt:new Date().toISOString(),expectedIDs:cardIDs(scenario)});
   }
   await page.screenshot({path:join(output,`${info.project.name}-first-use.png`)});
   const summaries=save();console.log(JSON.stringify({browser:info.project.name,cold:samples[0],summaries,errors}));

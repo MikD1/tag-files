@@ -30,10 +30,13 @@ import (
 const items = 10000
 
 type scenario struct {
-	Name        string `json:"name"`
-	Query       string `json:"query"`
-	ExpectedIDs []int  `json:"expectedIDs"`
-	Total       int    `json:"total"`
+	Name             string `json:"name"`
+	Query            string `json:"query"`
+	ExpectedIDs      []int  `json:"expectedIDs"`
+	Total            int    `json:"total"`
+	CollectionIDs    []int  `json:"collectionIDs,omitempty"`
+	CoverIDs         []int  `json:"coverIDs,omitempty"`
+	TotalCollections int    `json:"totalCollections,omitempty"`
 }
 
 type payload struct {
@@ -250,18 +253,35 @@ func run() error {
 	cases := []scenario{{Name: "library"}, {Name: "simple-search", Query: "tag0001 || tag0002"}, {Name: "compound-search", Query: "(tag0001 || tag0002) && !tag0138"}}
 	// Independent deterministic fixture oracle, not a second HTTP search parser.
 	for index := range cases {
+		// Keep the file oracle for /items. The unfiltered UI instead takes
+		// each collection at its newest file and shows its oldest poster.
+		oldest := make(map[int]int)
 		for id := items; id >= 1; id-- {
 			has := map[int]bool{}
 			for _, tag := range tagsFor(id) {
 				has[tag] = true
 			}
 			match := index == 0 || (has[1] || has[2]) && (index != 2 || !has[138])
+			if index == 0 {
+				collection := 1 + id%350
+				if oldest[collection] == 0 && len(cases[index].CollectionIDs) < 300 {
+					cases[index].CollectionIDs = append(cases[index].CollectionIDs, collection)
+				}
+				oldest[collection] = id
+			}
 			if match {
 				cases[index].Total++
 				if len(cases[index].ExpectedIDs) < 300 {
 					cases[index].ExpectedIDs = append(cases[index].ExpectedIDs, id)
 				}
 			}
+		}
+		cases[index].TotalCollections = len(oldest)
+		for _, collection := range cases[index].CollectionIDs {
+			cases[index].CoverIDs = append(cases[index].CoverIDs, oldest[collection])
+		}
+		if index == 0 && (len(oldest) != nCollections || len(cases[index].CollectionIDs) != 300) {
+			return fmt.Errorf("incomplete collection fixture")
 		}
 		if cases[index].Total == 0 || len(cases[index].ExpectedIDs) != min(300, cases[index].Total) {
 			return fmt.Errorf("scenario lacks useful first page: %s", cases[index].Name)
