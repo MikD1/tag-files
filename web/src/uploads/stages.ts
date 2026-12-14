@@ -1,5 +1,9 @@
 import type { UploadSession } from './types';
-import type { PreparingUpload, UploadRow, UploadStatus } from './coordinator';
+import type { PreparingUpload, UploadRow, UploadSnapshot, UploadStatus } from './coordinator';
+
+export function pendingUploadCount({ rows, preparing, imports }: UploadSnapshot) {
+  return rows.length + preparing.length + imports.reduce((sum, entry) => sum + entry.totalFiles - entry.submittedFiles, 0);
+}
 
 const statusLabels: Record<UploadStatus, string> = {
   creating: 'Creating upload', receiving: 'Waiting to upload', completing: 'Finalizing upload',

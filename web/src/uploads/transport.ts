@@ -26,7 +26,12 @@ export function sendPartXHR(binding: PartBinding, blob: Blob, signal: AbortSigna
         if (xhr.response && typeof xhr.response === 'object') resolve(xhr.response as UploadPart);
         else reject(new TypeError('Part response is missing; outcome is uncertain'));
       } else if (xhr.status === 0) reject(new TypeError('Connection lost; part outcome is uncertain'));
-      else reject(new ApiError(new Response(null, { status: xhr.status }), xhr.response));
+      else {
+        const retryAfter = xhr.getResponseHeader('Retry-After');
+        const headers = new Headers();
+        if (retryAfter !== null) headers.set('Retry-After', retryAfter);
+        reject(new ApiError(new Response(null, { status: xhr.status, headers }), xhr.response));
+      }
     };
     xhr.open('PUT', `/api/v1/upload-sessions/${encodeURIComponent(binding.sessionId)}/parts/${binding.partNumber}`);
     xhr.responseType = 'json';

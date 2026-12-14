@@ -1,10 +1,16 @@
 import { ApiError } from '../api/client';
 import { uploadIssue, type UploadIssue } from './diagnostics';
+import { ImportQueue, type ImportBatch, type ImportProgress } from './imports';
+import type { FolderSelection } from './intake';
 import { ReceiptStore, type ReceiptStorage } from './receipts';
 import type { FileHasher } from './worker-client';
-import type { CompleteUpload, JobReceipt, NewUploads, Operation, UploadBatch, UploadCommand, UploadOutcome, UploadPart, UploadReceipts, UploadSession, UploadsCreated } from './types';
+import type { CollectionCommand, CompleteUpload, CreateUploads, JobReceipt, NewCollection, NewUploads, Operation, UploadBatch, UploadCommand, UploadOutcome, UploadPart, UploadReceipts, UploadSession, UploadsCreated } from './types';
+
+export type { ImportProgress } from './imports';
 
 export interface UploadAPI {
+  collections?(): Promise<{ id: number }[]>;
+  createCollection?(body: NewCollection, operationId: string): Promise<CollectionCommand>;
   list(): Promise<UploadBatch[]>;
   create(body: NewUploads, operationId: string): Promise<UploadsCreated>;
   get(id: string): Promise<UploadOutcome>;
@@ -19,7 +25,7 @@ export type UploadStatus = UploadSession['state'] | 'hashing' | 'uploading' | 'n
 export interface BrowserPass { startedAt: number; offset: number; size: number; partNumber?: number }
 export interface UploadRow { id: string; session: UploadSession; status: UploadStatus; bytes: number; pass?: BrowserPass; error?: UploadIssue; canRetry: boolean; needsFile: boolean }
 export interface PreparingUpload { id: string; filename: string; size: number; bytes: number; pass?: BrowserPass; cancellable: boolean }
-export interface UploadSnapshot { rows: UploadRow[]; preparing: PreparingUpload[]; loading: boolean; error: UploadIssue | null; observedAt: number; uncertainOperations: number }
+export interface UploadSnapshot { imports: ImportProgress[]; rows: UploadRow[]; preparing: PreparingUpload[]; loading: boolean; error: UploadIssue | null; observedAt: number; uncertainOperations: number }
 interface CoordinatorOptions {
   api: UploadAPI;
   storage: ReceiptStorage;
@@ -35,7 +41,26 @@ const fingerprintPattern = /^[0-9a-f]{64}$/;
 const activeOnServer = (session: UploadSession) => ['completing', 'queued', 'processing'].includes(session.state);
 const abortError = () => new DOMException('Aborted', 'AbortError');
 
+const maxBusyAttempts = 4;
+function waitForUploadSlot(signal: AbortSignal, seconds: number) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, seconds * 1000);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+function validateSelection(files: readonly File[], collectionId: number | null) {
+  if (!files.length) throw new Error('Choose at least one file');
+  if (collectionId !== null && (!Number.isSafeInteger(collectionId) || collectionId < 1)) throw new Error('Invalid collection');
+  for (const file of files) if (!Number.isSafeInteger(file.size) || file.size < 1 || !file.name.length || file.name.length > 1024) throw new Error('Choose nonempty files with valid names');
+}
+
 export class UploadCoordinator {
+  private readonly imports: ImportQueue;
   private readonly store: ReceiptStore;
   private receipts: UploadReceipts = { version: 1, commands: [], identities: [], maxParallelTransfers: 1 };
   private storageError: UploadIssue | undefined;
@@ -54,7 +79,7 @@ export class UploadCoordinator {
   private retired = new Set<string>();
   private commandRuns = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
-  private snapshot: UploadSnapshot = { rows: [], preparing: [], loading: false, error: null, observedAt: Date.now(), uncertainOperations: 0 };
+  private snapshot: UploadSnapshot = { imports: [], rows: [], preparing: [], loading: false, error: null, observedAt: Date.now(), uncertainOperations: 0 };
   private started: Promise<void> | undefined;
   private refreshing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,6 +93,20 @@ export class UploadCoordinator {
     this.uuid = options.uuid ?? (() => crypto.randomUUID());
     this.store = new ReceiptStore(options.storage);
     try { this.receipts = this.store.load(); } catch (error) { this.storageError = uploadIssue(error, 'Reading browser recovery data'); }
+    this.imports = new ImportQueue({
+      api: this.api, uuid: this.uuid, hash: options.hash,
+      publish: () => this.publish(),
+      save: change => this.updateReceipts(change),
+      acceptBatch: (command, response, batch) => this.acceptCreated(command, response, batch),
+      startTransfers: () => { this.pump(); this.schedule(); },
+      onLibraryChange: () => options.onLibraryChange?.(),
+      refresh: async () => {
+        await this.refreshing;
+        await this.refresh();
+        if (this.pollBlocked) return;
+        return { sessions: [...this.sessions.values()], maxParallelTransfers: this.receipts.maxParallelTransfers };
+      },
+    }, this.receipts.imports);
     this.publish();
   }
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -75,7 +114,10 @@ export class UploadCoordinator {
   start(): Promise<void> {
     return this.started ??= (async () => {
       await this.refresh();
-      if (!this.storageError) await this.recoverCommands();
+      if (!this.storageError) {
+        await this.recoverCommands();
+        await this.imports.recover();
+      }
       this.schedule();
     })();
   }
@@ -108,11 +150,18 @@ export class UploadCoordinator {
     })();
     return this.refreshing;
   }
+  async addFolder(selection: FolderSelection, parentId: number | null): Promise<void> {
+    this.assertWritable();
+    validateSelection(selection.files.map(entry => entry.file), parentId);
+    await this.imports.add(selection, parentId);
+  }
+  async retryImport(id: string) { this.assertWritable(); await this.imports.resume(id); }
+  async reselectImport(id: string, files: readonly File[]) { this.assertWritable(); await this.imports.resume(id, files); }
+  async cancelImport(id: string) { this.assertWritable(); await this.imports.cancel(id); }
   async add(files: readonly File[], collectionId: number | null): Promise<void> {
     this.assertWritable();
-    if (!files.length || files.length > 500) throw new Error('Choose between 1 and 500 files');
-    if (collectionId !== null && (!Number.isSafeInteger(collectionId) || collectionId < 1)) throw new Error('Invalid collection');
-    for (const file of files) if (!Number.isSafeInteger(file.size) || file.size < 1 || !file.name.length || file.name.length > 1024) throw new Error('Choose nonempty files with valid names');
+    validateSelection(files, collectionId);
+    if (files.length > 500) return this.imports.add(files, collectionId);
     const entries = files.map((file) => ({ file, id: this.uuid() }));
     const request: NewUploads = { collectionId, files: [] };
     for (const { id, file } of entries) { this.preparing.set(id, { id, filename: file.name, size: file.size, bytes: 0 }); this.stagedFiles.set(id, file); this.preparations.set(id, new AbortController()); }
@@ -309,31 +358,51 @@ export class UploadCoordinator {
       return false;
     }
   }
+  private acceptCreated(command: CreateUploads, response: unknown, batch?: ImportBatch): void {
+    const result = response as UploadsCreated;
+    if (!result || result.operationId !== command.operationId || !Array.isArray(result.sessions)
+      || result.sessions.length !== command.body.files.length || !Number.isSafeInteger(result.maxParallelTransfers)
+      || result.maxParallelTransfers < 1) throw new Error('Invalid upload creation result');
+    const inputs = new Map(command.body.files.map(input => [input.clientFileId, input]));
+    const seen = new Set<string>();
+    const sessions: UploadSession[] = [];
+    if (batch?.replayed && this.pollBlocked) throw new Error('Could not verify the current upload queue. Retry to check the saved batch.');
+    for (const created of result.sessions) {
+      const input = inputs.get(created.clientFileId);
+      if (!input || seen.has(created.clientFileId) || created.size !== input.size
+        || (created.fingerprint !== undefined && created.fingerprint !== input.fingerprint)) throw new Error('Upload creation content identity mismatch');
+      seen.add(created.clientFileId);
+      // Replayed Create results describe sessions at creation time. Use the
+      // live queue to avoid reviving a published or cancelled session.
+      const session = batch?.replayed ? this.sessions.get(created.id) : created;
+      if (!session) continue;
+      if (batch && (session.collectionId ?? null) !== command.body.collectionId) throw new Error('The upload destination changed or no longer exists.');
+      if (session.clientFileId !== created.clientFileId || session.size !== input.size
+        || (session.fingerprint !== undefined && session.fingerprint !== input.fingerprint)) throw new Error('Saved upload identity mismatch');
+      sessions.push(session);
+    }
+    this.updateReceipts(value => {
+      value.maxParallelTransfers = result.maxParallelTransfers;
+      if (batch) batch.advance(value);
+      else value.commands = value.commands.filter(entry => entry.operationId !== command.operationId);
+      const ids = new Set(sessions.map(session => session.id));
+      value.identities = value.identities.filter(identity => !ids.has(identity.id));
+      for (const session of sessions) {
+        const input = inputs.get(session.clientFileId)!;
+        value.identities.push({ id: session.id, clientFileId: session.clientFileId, size: session.size, fingerprint: input.fingerprint! });
+      }
+    });
+    const sources = batch ? batch.sources : this.stagedFiles;
+    for (const session of sessions) {
+      if (this.retired.has(session.id)) continue;
+      this.putSession(session);
+      const file = sources?.get(session.clientFileId);
+      if (file) { this.files.set(session.id, file); sources?.delete(session.clientFileId); }
+    }
+  }
   private acceptCommand(command: UploadCommand, response: unknown): void {
     if (command.kind === 'create') {
-      const result = response as UploadsCreated;
-      if (!result || !Array.isArray(result.sessions) || result.sessions.length !== command.body.files.length || !Number.isSafeInteger(result.maxParallelTransfers) || result.maxParallelTransfers < 1) throw new Error('Invalid upload creation result');
-      const seen = new Set<string>();
-      for (const session of result.sessions) {
-        const input = command.body.files.find((file) => file.clientFileId === session.clientFileId);
-        if (!input || seen.has(session.clientFileId) || session.size !== input.size || (session.fingerprint !== undefined && session.fingerprint !== input.fingerprint)) throw new Error('Upload creation content identity mismatch');
-        seen.add(session.clientFileId);
-      }
-      this.updateReceipts((value) => {
-        value.maxParallelTransfers = result.maxParallelTransfers;
-        value.commands = value.commands.filter((entry) => entry.operationId !== command.operationId);
-        for (const session of result.sessions) {
-          const input = command.body.files.find((file) => file.clientFileId === session.clientFileId)!;
-          value.identities = value.identities.filter((identity) => identity.id !== session.id);
-          value.identities.push({ id: session.id, clientFileId: session.clientFileId, size: session.size, fingerprint: input.fingerprint! });
-        }
-      });
-      for (const session of result.sessions) {
-        if (this.retired.has(session.id)) continue;
-        this.putSession(session);
-        const file = this.stagedFiles.get(session.clientFileId);
-        if (file) { this.files.set(session.id, file); this.stagedFiles.delete(session.clientFileId); }
-      }
+      this.acceptCreated(command, response);
     } else if (command.kind === 'cancel') {
       this.updateReceipts((value) => {
         value.commands = value.commands.filter((entry) => entry.kind === 'create' || entry.uploadId !== command.uploadId);
@@ -403,7 +472,7 @@ export class UploadCoordinator {
       this.assertPart(previous, binding);
       let part = previous?.state === 'confirmed' && previous.etag ? previous : undefined;
       if (!part) {
-        for (let attempt = 0; !part && attempt < 2; attempt++) {
+        for (let attempt = 1; !part && attempt <= maxBusyAttempts; attempt++) {
           signal.throwIfAborted();
           if (running) {
             running.phase = 'uploading';
@@ -424,8 +493,16 @@ export class UploadCoordinator {
             sourceParts = current.parts;
             const confirmed = current.parts.find((value) => value.partNumber === number);
             this.assertPart(confirmed, binding);
-            if (confirmed?.state === 'confirmed' && confirmed.etag) part = confirmed;
-            else if (attempt === 1 || (status(error) !== undefined && status(error)! < 500 && status(error) !== 408)) throw error;
+            if (confirmed?.state === 'confirmed' && confirmed.etag) {
+              part = confirmed;
+              break;
+            }
+            if (error instanceof ApiError && error.status === 503 && error.problem.code === 'upload_busy') {
+              // Earlier uploads can still occupy both storage slots after Complete was accepted.
+              const delay = error.retryAfterSeconds ?? 5;
+              if (attempt === maxBusyAttempts || delay > 30) throw error;
+              await waitForUploadSlot(signal, delay);
+            } else if (attempt >= 2 || (status(error) !== undefined && status(error)! < 500 && status(error) !== 408)) throw error;
           }
         }
       }
@@ -507,7 +584,7 @@ export class UploadCoordinator {
       if (error) row.error = error;
       return row;
     });
-    this.snapshot = { rows, preparing: [...this.preparing.values()].map((entry) => ({ ...entry, cancellable: !this.receipts.commands.some((command) => command.kind === 'create' && command.body.files.some((file) => file.clientFileId === entry.id)) })), error: this.storageError ?? this.error, observedAt: Date.now(), loading: this.loading, uncertainOperations: this.receipts.commands.length };
+    this.snapshot = { imports: this.imports.snapshot(this.sessions.values()), rows, preparing: [...this.preparing.values()].map((entry) => ({ ...entry, cancellable: !this.receipts.commands.some((command) => command.kind === 'create' && command.body.files.some((file) => file.clientFileId === entry.id)) })), error: this.storageError ?? this.error, observedAt: Date.now(), loading: this.loading, uncertainOperations: this.receipts.commands.length };
     for (const listener of this.listeners) listener();
   }
 }
