@@ -23,6 +23,7 @@ test('History shows each last view in local time and preserves viewer order acro
   const photoPreview = page.locator(`a[data-item-id="${photo.id}"]`);
   await expect(previews.nth(0)).toHaveAttribute('data-item-id', String(video.id));
   await expect(previews.nth(1)).toHaveAttribute('data-item-id', String(photo.id));
+  expect(await photoPreview.boundingBox()).toMatchObject({ width: 112, height: 80 });
   const photoTime = page.getByRole('row').filter({ has: photoPreview }).locator('time');
   const localTime = await page.evaluate(utc => new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Kathmandu', dateStyle: 'medium', timeStyle: 'short',

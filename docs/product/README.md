@@ -46,9 +46,10 @@ The API uses `kind=Image` for photos, `/items/{id}` for the viewer and
 ## History
 
 Open **History** in the sidebar to find a photo or video you have viewed.
-Each row shows a preview and the date and time of the last recorded view in
-your local time zone. History includes views recorded before the tab was added
-when the library has a last view time. The list shows up to 300 items per page.
+Thumbnails are the same size as in Library list view. The local date and time
+of the last view appear beside the thumbnail or below it on narrow screens.
+History shows up to 300 items per page and includes earlier views with a
+recorded timestamp.
 
 The viewer records a view after three seconds. Viewing the same item again
 moves its row to the top. Browsing previews leaves the order intact.

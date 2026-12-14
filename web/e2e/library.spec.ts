@@ -25,6 +25,9 @@ test('library pagination, invalid query, row selection and Cancel preserve real 
  const collection=rows.filter({has:page.locator('a[data-collection-id="1"]')});
  await expect(collection).toHaveCount(1);
  await expect(collection.getByRole('link')).toHaveAccessibleName('Collection 001');
+ const previewSize={width:112,height:80};
+ expect(await rows.locator('a[data-item-id]').first().boundingBox()).toMatchObject(previewSize);
+ expect(await collection.locator('.collection-cover').boundingBox()).toMatchObject(previewSize);
  await expect(collection.locator('button, input, a[data-item-id]')).toHaveCount(0);
  await expect(rows.getByRole('checkbox')).toHaveCount(21);
  await rows.nth(0).getByRole('checkbox').check();
