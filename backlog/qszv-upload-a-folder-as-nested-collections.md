@@ -63,13 +63,31 @@ flowchart LR
 
 ## Plan
 
-- [ ] Validate relative folder selections and preview the eligible tree in the existing dialog.
-- [ ] Persist confirmed imports, create parents first and submit per-destination batches of up to 500.
-- [ ] Support retry, cancellation and reload with immutable commands and verified local files.
-- [ ] Cover ordinary uploads, conflicts, skipped files, replays, batch boundaries and keyboard access.
+- [x] Validate relative folder selections and preview the eligible tree in the existing dialog.
+- [x] Persist confirmed imports, create parents first and submit per-destination batches of up to 500.
+- [x] Support retry, cancellation and reload with immutable commands and verified local files.
+- [x] Cover ordinary uploads, conflicts, skipped files, replays, batch boundaries and keyboard access.
 - [ ] Update the guides, run web and browser checks, review and resolve findings.
 
 ## Log
 
 - Start from gxug (97e89f5). The import uses its directory, parent field and
   normal creation commands. It has no dependency on grouped browsing.
+- Hash the whole selection before creating anything for folders and large
+  selections. The first upload starts later, but reselecting remaining files
+  can check their original SHA-256. Closing the tab during this initial pass
+  requires starting the selection again and leaves no remote changes.
+- Cancel stops unsubmitted work. Previously submitted batches stay in the
+  normal queue, where their individual transfers can be canceled separately.
+- The first real Docker run exposed two immediate HTTP 503 upload_busy
+  responses for the third file while the worker was finishing the first two.
+  Honor Retry-After on transient part contention after checking whether the
+  part was accepted. This can delay the next attempt by five seconds.
+- Independent review found three recovery issues. Refresh the live queue
+  when canceling a paused command. Accept an expired batch receipt only
+  when the entire batch can be identified in the live queue. Preassign
+  operation keys and reject stale edits from another tab, which can require
+  reloading that tab. Count live sessions once while reconciling.
+- Browser tests interrupt a tree after its first child, reload, then select
+  the original folder. A real storage run drops the first collection reply,
+  verifies two direct files in abc and one in xyz and checks restart.

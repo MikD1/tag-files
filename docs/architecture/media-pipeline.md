@@ -19,6 +19,36 @@ flowchart TD
     Ready --> Cleanup["Independent cleanup: abort multipart, delete incoming and unused candidates"]
 ```
 
+## Browser intake
+
+The file picker supplies one optional collection ID. For folders the browser
+validates relative path components, drops unsupported files and builds only
+branches leading to eligible files. Parent indexes preserve spelling, case
+and identical names under different parents. The browser sends the basename
+on each upload. Storage keys come from server IDs.
+
+For folders and selections over 500 files, the browser fingerprints the files
+before creating anything. Closing the tab during this initial check requires a
+fresh selection. The browser saves the import plan with its upload receipts,
+creates collections parent first, then submits batches of up to 500 files per
+direct destination. The plan assigns each step a stable idempotency key
+so that two tabs resuming it use the same commands. The browser saves each
+request body before sending and its result before advancing. A tab that
+detects conflicting progress asks for a reload. Receipts contain metadata
+and hashes. They exclude media bytes, absolute paths and file handles.
+
+After a reload, the coordinator reconciles uncertain commands and requests
+local files for unfinished work. Reselection checks size and SHA-256. Submitted
+batches use normal session recovery. A missing destination stops the import.
+The browser refuses to resend an unknown command after six days, within the
+server's seven-day retention window. After expiry, a complete live batch
+with matching client file IDs, destination, sizes and hashes can still
+confirm that the server accepted the files.
+
+On HTTP 503 `upload_busy`, the browser checks the session before retrying an
+unconfirmed part. It honors the server's `Retry-After` delay (five seconds)
+for up to three retries. Canceling the upload interrupts the wait.
+
 ## Normalization
 
 - JPEG, PNG (including APNG), WebP, GIF and AVIF keep their bytes after a full
