@@ -65,4 +65,9 @@ erDiagram
 
 ## Plan
 
+- [ ] Define nullable parents and separate command inputs in OpenAPI.
+- [ ] Migrate schema 9 and implement atomic moves, deletion and replay with Go coverage.
+- [ ] Add paths, parent selection, browsing and browser coverage.
+- [ ] Document hierarchy and deletion, run project and browser checks, review and resolve findings.
+
 ## Log

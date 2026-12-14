@@ -185,7 +185,7 @@ paths:
       tags: [organization]
       operationId: createCollection
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {$ref: '#/components/requestBodies/Name'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NewCollection'}}}}
       responses:
         '201': {description: Created collection, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/CollectionCommand'}}}}
         default: {$ref: '#/components/responses/Problem'}
@@ -202,16 +202,16 @@ paths:
       tags: [organization]
       operationId: renameCollection
       parameters: [{$ref: '#/components/parameters/IfMatch'}]
-      requestBody: {$ref: '#/components/requestBodies/Name'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CollectionPatch'}}}}
       responses:
-        '200': {description: Renamed collection, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/Collection'}}}}
+        '200': {description: Updated collection, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/Collection'}}}}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       tags: [organization]
       operationId: deleteCollection
       parameters: [{$ref: '#/components/parameters/IfMatch'}]
       responses:
-        '204': {description: Group removed and memberships cleared; media retained}
+        '204': {description: Children promoted one level and direct memberships cleared. Media retained.}
         default: {$ref: '#/components/responses/Problem'}
   /api/v1/navigation-contexts:
     post:
@@ -478,14 +478,30 @@ components:
       properties:
         itemIds: {type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: {$ref: '#/components/schemas/EntityId'}}
         collectionId: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991, nullable: true}
+    NewCollection:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        parentId: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991, nullable: true}
+    CollectionPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Omit parentId to keep the current parent or send null to move to the top level.
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        parentId: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991, nullable: true}
     Collection:
       type: object
       additionalProperties: false
-      required: [id, name, version, itemCount]
+      required: [id, name, parentId, version, itemCount]
       properties:
         id: {$ref: '#/components/schemas/EntityId'}
         name: {type: string}
         version: {$ref: '#/components/schemas/Version'}
+        parentId: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991, nullable: true}
         itemCount: {type: integer, minimum: 0}
         coverUrl: {type: string}
     CollectionDetail:
