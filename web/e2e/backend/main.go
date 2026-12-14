@@ -79,8 +79,17 @@ func run() error {
 			if asset == videoAsset {
 				kind, mime, media = "Video", "video/webm", videoBytes
 			}
+			// The grouped Library has a collection on each page. The cat
+			// search returns all four members, including the video.
+			var collectionID *int
+			switch id {
+			case 7, 8:
+				collectionID = new(1)
+			case 14, 43:
+				collectionID = new(2)
+			}
 			digest := fmt.Sprintf("%x", sha256.Sum256(media))
-			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,?,?,1,'Fixture description','importing')", id, kind, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano)); err != nil {
+			if _, err := tx.Exec("INSERT INTO items(id,media_kind,uploaded_at_utc,collection_id,description,state) VALUES(?,?,?,?,'Fixture description','importing')", id, kind, time.Date(2026, 1, 1, 0, 0, id, 0, time.UTC).Format(time.RFC3339Nano), collectionID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("INSERT INTO assets(id,item_id,role,bucket,object_key,size_bytes,sha256,content_type,provenance,state) VALUES(?,?,'primary','fixture',?,?,?,?,'fixture','verified')", asset, id, asset, len(media), digest, mime); err != nil {

@@ -12,10 +12,13 @@ export function readLibrary(url:URL):LibraryState {
  if(collection!==undefined)state.collectionId=collection;if(category!==undefined)state.categoryId=category;
  return state;
 }
+export function isGroupedLibrary(s: LibraryState) {
+ return !s.q.trim() && s.collectionId === undefined && s.categoryId === undefined;
+}
 export function navigationFilter(s:LibraryState){
  const filter:{q?:string;kind?:Schema<'MediaKind'>;sort:Schema<'Sort'>;seed?:string;collectionId?:number;categoryId?:number}={sort:s.sort};
  if(s.categoryId!==undefined)filter.categoryId=s.categoryId;
- else {if(s.q)filter.q=s.q;if(s.photos!==s.videos)filter.kind=s.photos?'Image':'Video';}
+ else {if(s.q.trim())filter.q=s.q;if(s.photos!==s.videos)filter.kind=s.photos?'Image':'Video';}
  if(s.collectionId!==undefined)filter.collectionId=s.collectionId;
  if(s.sort==='Random' && s.seed)filter.seed=s.seed;
  return filter;

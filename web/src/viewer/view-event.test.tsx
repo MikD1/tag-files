@@ -14,6 +14,16 @@ function setup() {
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('one three-second view event per opening', () => {
+  it('invalidates grouped and file pages after a view changes version and rank', async () => {
+    vi.useFakeTimers();
+    const { client, wrapper } = setup();
+    const keys = [['library', { sort: 'ViewCountDesc' }], ['items', { collectionId: 7, sort: 'UploadedDesc' }]];
+    for (const key of keys) client.setQueryData(key, {});
+    renderHook(() => useViewOpening(1, true), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it('refreshes History without clearing visible rows when a view receipt arrives after Back', async () => {
     vi.useFakeTimers();
     const { client, wrapper } = setup();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, errorMessage, unwrap } from '../api/client';
+import { invalidateResults } from '../api/queries';
 import { acceptItem } from './cache';
 interface Opening { id: number; eventId: string; startedAt: number; fired: boolean; inFlight: boolean }
 export function useViewOpening(id: number, enabled: boolean) {
@@ -17,6 +18,8 @@ export function useViewOpening(id: number, enabled: boolean) {
           try {
             const item = unwrap(await api.POST('/api/v1/items/{id}/views', { params: { path: { id: current.id } }, body: { eventId: current.eventId } }));
             acceptItem(client, item);
+            // Viewing also changes the item version and can reorder a whole collection.
+            void invalidateResults(client);
             // A late receipt can arrive after Back. Keep visible rows during the refresh.
             void client.resetQueries({ queryKey: ['history'], type: 'inactive' });
             void client.invalidateQueries({ queryKey: ['history'], type: 'active' });

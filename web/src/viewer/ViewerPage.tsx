@@ -3,7 +3,7 @@ import { Menu, Modal } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useNavigation, useParams } from 'react-router';
 import { api, ApiError, errorMessage, unwrap, type Schema } from '../api/client';
-import { collectionsQuery, invalidateLibrary, itemQuery } from '../api/queries';
+import { collectionsQuery, invalidateLibrary, invalidateResults, itemQuery } from '../api/queries';
 import { positiveID, safeOrigin, viewerURL } from '../catalog/url';
 import { MetadataEditor } from '../catalog/MetadataEditor';
 import { Button } from '../components/Button';
@@ -158,7 +158,7 @@ function ViewerDetails({ media, countView, requestedId, context, fallbackOrigin,
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [media.mediaKind, editing, deleting, previous, next, context, navigate, origin, step]);
-  const favorite = useMutation({ mutationFn: async (input: { isFavorite: boolean }) => unwrap(await api.PUT('/api/v1/items/{id}/favorite', { params: { path: { id } }, body: input })), onSuccess: (result) => { acceptItem(client, result); void client.invalidateQueries({ queryKey: ['items'] }); void client.invalidateQueries({ queryKey: ['history'] }); } });
+  const favorite = useMutation({ mutationFn: async (input: { isFavorite: boolean }) => unwrap(await api.PUT('/api/v1/items/{id}/favorite', { params: { path: { id } }, body: input })), onSuccess: (result) => { acceptItem(client, result); void invalidateResults(client); void client.invalidateQueries({ queryKey: ['history'] }); } });
   const remove = useMutation({ mutationFn: async (input: { id: number; version: number }) => unwrap(await api.DELETE('/api/v1/items/{id}', { params: { path: { id: input.id }, header: { 'If-Match': `"${input.version}"` } } })),
     retry: (count, error) => count < 1 && (!(error instanceof ApiError) || error.status >= 500 || error.status === 408),
     onSuccess: async () => {

@@ -2,8 +2,10 @@ import {test,expect} from '@playwright/test';
 
 test('library pagination, invalid query, row selection and Cancel preserve real metadata',async({page,request},testInfo)=>{
  await page.goto('/library');
- await expect(page.locator('.media-card')).toHaveCount(300);
- await expect(page.getByText('324 items',{exact:true})).toBeVisible();
+ await expect(page.locator('.media-grid a')).toHaveCount(300);
+ await expect(page.locator('.media-grid a[data-item-id]')).toHaveCount(299);
+ await expect(page.locator('a[data-collection-id="2"]')).toHaveAccessibleDescription('2 items');
+ await expect(page.getByText('322 results',{exact:true})).toBeVisible();
  await page.screenshot({path:testInfo.outputPath('library-grid.png')});
  await expect(page.getByText('Fixture description')).toHaveCount(0);
  await page.getByRole('button',{name:'Next',exact:true}).click();
@@ -20,6 +22,11 @@ test('library pagination, invalid query, row selection and Cancel preserve real 
  await expect(page.getByRole('checkbox',{name:'Select current page'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Edit selected'})).toHaveCount(0);
  const rows=page.locator('tbody tr');
+ const collection=rows.filter({has:page.locator('a[data-collection-id="1"]')});
+ await expect(collection).toHaveCount(1);
+ await expect(collection.getByRole('link')).toHaveAccessibleName('Collection 001');
+ await expect(collection.locator('button, input, a[data-item-id]')).toHaveCount(0);
+ await expect(rows.getByRole('checkbox')).toHaveCount(21);
  await rows.nth(0).getByRole('checkbox').check();
  await rows.nth(1).getByRole('checkbox').check();
  await expect(page.getByText('2 selected',{exact:true})).toBeVisible();
@@ -39,7 +46,7 @@ test('library pagination, invalid query, row selection and Cancel preserve real 
  await page.reload();
  await expect(page.getByRole('button',{name:'List view'})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:'Expand sidebar'})).toBeVisible();
- await expect(page.locator('tbody tr')).toHaveCount(24);
+ await expect(page.locator('tbody tr')).toHaveCount(22);
  await page.screenshot({path:testInfo.outputPath('library-list-rail.png')});
  await page.getByRole('textbox',{name:'Search by tags'}).fill('missing-fixture-tag');
  await page.getByRole('button',{name:'Search',exact:true}).click();
@@ -71,7 +78,7 @@ test('bulk Save replaces both metadata fields on precisely the selected rows',as
  const originals=await Promise.all([24,23].map(async id=>(await request.get(`/api/v1/items/${id}`)).json()));
  await page.goto('/library?page=2');
  await page.getByRole('button',{name:'List view'}).click();
- const rows=page.locator('tbody tr');await expect(rows).toHaveCount(24);
+ const rows=page.locator('tbody tr');await expect(rows).toHaveCount(22);
  await rows.nth(0).getByRole('checkbox').check();await rows.nth(1).getByRole('checkbox').check();
  await page.getByRole('button',{name:'Edit selected'}).click();
  await page.getByRole('combobox',{name:'Add tags'}).fill('nature');
@@ -80,6 +87,10 @@ test('bulk Save replaces both metadata fields on precisely the selected rows',as
  await page.getByRole('option',{name:'Collection 350',exact:true}).click();
  await page.getByRole('button',{name:'Save',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(rows).toHaveCount(21);
+ await expect(rows.first().locator('a[data-collection-id="350"]')).toHaveAccessibleDescription('2 items');
+ await expect(page.locator('a[data-item-id="24"], a[data-item-id="23"]')).toHaveCount(0);
+ await expect(page.getByText('321 results',{exact:true})).toBeVisible();
  for(const original of originals){
   const updated=await (await request.get(`/api/v1/items/${original.id}`)).json();
   expect(updated.tags.map((t:{id:number})=>t.id)).toEqual([6]);expect(updated.collectionId).toBe(350);

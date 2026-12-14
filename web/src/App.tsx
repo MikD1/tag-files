@@ -15,12 +15,16 @@ function useResultFocus(location: Location) {
  useEffect(() => {
   const from = previous.current;
   previous.current = location;
-  // Back reuses the original results entry, so the last item is on the entry we left.
-  const id = from && resultsKey(from.state) === location.key
-   ? positiveID(matchPath('/content/:id', from.pathname)?.params.id)
+  // Back reuses the original results entry. Restore the link from the entry we left.
+  const returning = from && resultsKey(from.state) === location.key;
+  const collectionId = returning && matchPath('/library', from.pathname)
+   ? positiveID(new URLSearchParams(from.search).get('collectionId')) : undefined;
+  const id = returning
+   ? collectionId ?? positiveID(matchPath('/content/:id', from.pathname)?.params.id)
    : location.state?.restoreItemFocus;
   if (!Number.isSafeInteger(id)) return;
-  const link = document.querySelector<HTMLAnchorElement>(`a[data-item-id="${id}"]`);
+  const type = collectionId === undefined ? 'item' : 'collection';
+  const link = document.querySelector<HTMLAnchorElement>(`a[data-${type}-id="${id}"]`);
   (link ?? document.getElementById('workspace'))?.focus({ preventScroll: true });
  }, [location]);
 }

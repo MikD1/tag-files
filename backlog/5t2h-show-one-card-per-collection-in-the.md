@@ -66,7 +66,7 @@ flowchart LR
 
 - [x] Define a typed Library page and navigation source and regenerate clients.
 - [x] Group, sort and page direct matches in a read snapshot and reuse the order in viewer snapshots.
-- [ ] Integrate both views, Back, selection and cache updates with browser coverage.
+- [x] Integrate both views, Back, selection and cache updates with browser coverage.
 - [x] Adapt first-use checks and document results and navigation.
 - [ ] Run project and browser checks, review against the Spec and resolve findings.
 
@@ -84,3 +84,8 @@ flowchart LR
   collection keys before sorting because removing them preserves relative order.
 - Compared API results for all seven orders with four media filters, including
   an empty result, against the independently grouped file order.
+- Independent review found a stale view-count order and stale editor versions
+  after recording a view. Refresh both result types. If publication overtakes
+  a route's first read, retry that read so it cannot hide new media.
+- The first browser run overlapped a Vite rebuild. Its trace shows a 404 for
+  the SPA document during replacement. Run scripts/check before Playwright.

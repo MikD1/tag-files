@@ -34,7 +34,7 @@ function uniqueLabels(entries: Map<number, string>, reserved: string[] = []) {
   return entries;
 }
 
-export function collectionNames(directory: Collection[]) {
+export function collectionNames(directory: Pick<Collection, 'id' | 'name'>[]) {
   return uniqueLabels(new Map(directory.map(entry => [entry.id, entry.name])));
 }
 

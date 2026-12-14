@@ -25,9 +25,9 @@ for (const view of ['Grid', 'List']) {
     await page.getByRole('button', { name: `${view} view` }).click();
     const offset = await openPreview(page.locator('a[data-item-id="313"]'));
     await page.getByRole('link', { name: 'Next item' }).click();
-    await expect(page.locator('.viewer-position')).toHaveText('314 / 324');
+    await expect(page.locator('.viewer-position')).toHaveText('310 / 320');
     await page.getByTestId('viewer-stage').press('ArrowRight');
-    await expect(page.locator('.viewer-position')).toHaveText('315 / 324');
+    await expect(page.locator('.viewer-position')).toHaveText('311 / 320');
     const lastPhoto = page.url();
 
     for (const action of ['viewer', 'browser'] as const) {
@@ -37,7 +37,7 @@ for (const view of ['Grid', 'List']) {
       expect(await page.evaluate(() => window.scrollY)).toBe(offset);
       await page.goForward();
       await expect(page).toHaveURL(lastPhoto);
-      await expect(page.locator('.viewer-position')).toHaveText('315 / 324');
+      await expect(page.locator('.viewer-position')).toHaveText('311 / 320');
     }
   });
 }
@@ -49,11 +49,14 @@ test('a Random link keeps its order and offset when Back refreshes the results',
   const results = page.url();
   const preview = page.locator('a[data-item-id]').nth(149);
   const id = await preview.getAttribute('data-item-id');
+  const next = await page.locator('a[data-item-id]').nth(150).getAttribute('data-item-id');
   const offset = await openPreview(preview);
+  await expect(page.locator('.viewer-position')).toHaveText('150 / 320');
+  await expect(page.getByRole('link', { name: 'Next item' })).toHaveAttribute('href', new RegExp(`/content/${next}\\?`));
   await page.clock.fastForward(16_000);
   const refresh = page.waitForResponse(response => {
     const url = new URL(response.url());
-    return url.pathname === '/api/v1/items' && url.searchParams.get('sort') === 'Random';
+    return url.pathname === '/api/v1/library' && url.searchParams.get('sort') === 'Random';
   });
   await goBack(page, 'viewer');
   expect(new URL((await refresh).url()).searchParams.get('seed')).toBe(new URL(results).searchParams.get('seed'));
