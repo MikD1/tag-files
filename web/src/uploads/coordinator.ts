@@ -97,6 +97,7 @@ export class UploadCoordinator {
       api: this.api, uuid: this.uuid, hash: options.hash,
       publish: () => this.publish(),
       save: change => this.updateReceipts(change),
+      assertPending: command => this.store.assertPending(command),
       acceptBatch: (command, response, batch) => this.acceptCreated(command, response, batch),
       startTransfers: () => { this.pump(); this.schedule(); },
       onLibraryChange: () => options.onLibraryChange?.(),

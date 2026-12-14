@@ -31,6 +31,7 @@ interface Options {
   hash: FileHasher;
   publish: () => void;
   save: (change: ReceiptChange) => void;
+  assertPending: (command: ImportCommand) => void;
   acceptBatch: (command: CreateUploads, result: unknown, batch: ImportBatch) => void;
   startTransfers: () => void;
   onLibraryChange: () => void;
@@ -293,6 +294,8 @@ export class ImportQueue {
     }
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
+      // Another tab can cancel this plan while we look up its operation.
+      if (recover || attempt) this.options.assertPending(command);
       try {
         if (command.kind === 'collection') {
           if (!api.createCollection) throw new Error('Creating collections is unavailable.');

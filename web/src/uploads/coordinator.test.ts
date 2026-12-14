@@ -620,6 +620,21 @@ async function reopenBetweenBatches() {
 }
 
 describe('import recovery', () => {
+  it.each(['collection', 'create'])('does not replay a pending %s canceled in another tab', async kind => {
+    const { coordinator, storage, server } = setupImport();
+    const send = vi.spyOn(server, kind === 'collection' ? 'createCollection' : 'create').mockRejectedValue(new TypeError('offline'));
+    await coordinator.start();
+    await coordinator.addFolder(previewFolder([relativeFile('abc/photo.jpg')]), 42);
+    const stale = setupImport(server, storage).coordinator;
+    await coordinator.cancelImport(coordinator.getSnapshot().imports[0]!.id);
+    send.mockRestore();
+    await stale.start();
+    expect(server.nodes).toHaveLength(kind === 'collection' ? 0 : 1);
+    expect(server.creates).toHaveLength(0);
+    expect(stale.getSnapshot().imports[0]?.error).toMatch(/reload/i);
+    expect(new ReceiptStore(storage).load().imports).toHaveLength(0);
+  });
+
   it('lets only one of two tabs submit the next batch from the same saved plan', async () => {
     const { coordinator, storage, server, files, id } = await reopenBetweenBatches();
     const second = setupImport(server, storage).coordinator;

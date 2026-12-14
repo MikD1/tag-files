@@ -1,5 +1,5 @@
 import { nextImportCommand } from './import-plan';
-import type { ImportReceipt, UploadReceipts } from './types';
+import type { ImportCommand, ImportReceipt, UploadReceipts } from './types';
 export const RECEIPT_KEY = 'tag-files.upload-receipts.v1';
 export interface ReceiptStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -10,6 +10,7 @@ const validFile = (file: unknown) => object(file) && uuid(file.clientFileId) && 
   && file.filename.length > 0 && positive(file.size) && digest(file.fingerprint);
 const indexOf = (value: unknown, length: number) => value === 0 ? length > 0 : positive(value) && value < length;
 const component = (name: string) => name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\\') && !name.includes('\0');
+const staleTab = 'Uploads changed in another tab. Reload this page before continuing.';
 
 function validImport(value: unknown, ids: Set<string>) {
   if (!object(value) || !uuid(value.id) || ids.has(value.id) || (value.parentId !== null && !positive(value.parentId))
@@ -103,7 +104,7 @@ function mergeRows<T>(before: T[], after: T[], current: T[], key: (row: T) => st
     const edited = JSON.stringify(local.get(id));
     if (previous === edited) continue;
     const stored = JSON.stringify(latest.get(id));
-    if (stored !== previous && (exclusive || stored !== edited)) throw new Error('Uploads changed in another tab. Reload this page before continuing.');
+    if (stored !== previous && (exclusive || stored !== edited)) throw new Error(staleTab);
     if (local.has(id)) latest.set(id, local.get(id)!);
     else latest.delete(id);
   }
@@ -118,6 +119,11 @@ export class ReceiptStore {
     const value = decode(stored);
     this.previous = stored;
     return value;
+  }
+  assertPending(command: ImportCommand): void {
+    const live = decode(this.storage.getItem(RECEIPT_KEY));
+    const saved = live.imports?.find(plan => plan.command?.operationId === command.operationId)?.command;
+    if (JSON.stringify(saved) !== JSON.stringify(command)) throw new Error(staleTab);
   }
   save(value: UploadReceipts): void {
     const local = JSON.stringify(parse(value));
